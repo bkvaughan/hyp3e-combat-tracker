@@ -8,6 +8,11 @@ const COMBATANT_KEY = `${ID}/combatant`;
 /** Scene metadata: round number, initiative rolls and whose turn it is. */
 const STATE_KEY = `${ID}/state`;
 
+/** Absolute URL of a file in public/, wherever the extension is hosted. */
+function assetUrl(file: string): string {
+  return new URL(import.meta.env.BASE_URL + file, window.location.origin).href;
+}
+
 export const SIDE_NAMES: Record<Side, string> = { A: "Party", B: "Foes" };
 
 export interface CombatState {
@@ -105,7 +110,7 @@ export function registerContextMenu() {
       id: `${ID}/add-${side}`,
       icons: [
         {
-          icon: side === "A" ? "/party.svg" : "/foes.svg",
+          icon: assetUrl(side === "A" ? "party.svg" : "foes.svg"),
           label: `Combat: add to ${SIDE_NAMES[side]}`,
           filter: { roles: ["GM"], every: tokenLayers },
         },
@@ -119,7 +124,7 @@ export function registerContextMenu() {
     id: `${ID}/remove`,
     icons: [
       {
-        icon: "/remove.svg",
+        icon: assetUrl("remove.svg"),
         label: "Combat: remove",
         filter: {
           roles: ["GM"],

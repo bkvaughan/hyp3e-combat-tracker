@@ -6,9 +6,14 @@ per side, step through combatants. No HP, conditions, morale or optional rules
 unless asked.
 
 ## Commands
-- `npm run dev` — dev server; add `http://localhost:5173/manifest.json` as a custom extension in Owlbear Rodeo
+- `npm run dev` — dev server; add `http://localhost:5173/hyp3e-combat-tracker/manifest.json` as a custom extension in Owlbear Rodeo
 - `npm run build` — typecheck + production build to `dist/`
 - `npm test` — vitest (ordering logic)
+
+## Hosting
+- Pushing to `main` runs `.github/workflows/deploy.yml`, which tests, builds and publishes to GitHub Pages.
+- Live manifest: `https://bkvaughan.github.io/hyp3e-combat-tracker/manifest.json`
+- The `/hyp3e-combat-tracker/` base path is set in `vite.config.ts` and repeated in `public/manifest.json`; change both together.
 
 ## Layout
 - `src/order.ts` — pure ordering rules (combat sequence rank, side order, ties, stepping). Keep it free of SDK imports so it stays testable.
