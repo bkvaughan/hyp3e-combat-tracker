@@ -1,42 +1,53 @@
-import OBR, { isImage, Item, Metadata } from "@owlbear-rodeo/sdk";
+import OBR, { buildShape, isImage, Item, Metadata } from "@owlbear-rodeo/sdk";
 import { useEffect, useState } from "react";
-import { ACTIONS, ActionKey, Combatant, Initiative, Side } from "./order";
+import { ACTIONS, ActionKey, Combatant, Initiative, Side, Surprise } from "./order";
 
 const ID = "com.hyp3e-combat-tracker";
-/** Per-token metadata: which side it is on and its declared action. */
+/** Per-token metadata: side, declaration and dexterity. */
 const COMBATANT_KEY = `${ID}/combatant`;
-/** Scene metadata: round number, initiative rolls and whose turn it is. */
+/** Scene metadata: round number, initiative, surprise and whose turn it is. */
 const STATE_KEY = `${ID}/state`;
+/** Marks the ring drawn around the active token. */
+const MARKER_KEY = `${ID}/turn-marker`;
+/** Players ask the GM's client to record their declarations on this channel. */
+const DECLARE_CHANNEL = `${ID}/declare`;
 
-/** Absolute URL of a file in public/, wherever the extension is hosted. */
-function assetUrl(file: string): string {
-  return new URL(import.meta.env.BASE_URL + file, window.location.origin).href;
-}
+const NOTE_MAX_LENGTH = 60;
+const MARKER_COLOR = "#ffd54f";
 
 export const SIDE_NAMES: Record<Side, string> = { A: "Party", B: "Foes" };
+/** Players may declare for anyone on this side, like the rulebook's "caller". */
+export const PLAYER_SIDE: Side = "A";
 
 export interface CombatState {
   round: number;
   init: Initiative;
+  surprise: Surprise;
   activeId: string | null;
 }
 
-const EMPTY_STATE: CombatState = {
+export const EMPTY_STATE: CombatState = {
   round: 1,
   init: { A: null, B: null },
+  surprise: { A: false, B: false },
   activeId: null,
 };
 
-interface CombatantData {
-  side: Side;
-  action: ActionKey | null;
-}
+type CombatantData = Pick<Combatant, "side" | "action" | "late" | "dx" | "note">;
+/** The part of a declaration that is made afresh each round. */
+export type Declaration = Partial<Pick<Combatant, "action" | "late" | "note">>;
+export const NO_DECLARATION: Declaration = { action: null, late: false, note: "" };
 
 function readCombatantData(item: Item): CombatantData | null {
   const data = item.metadata[COMBATANT_KEY] as Partial<CombatantData> | undefined;
   if (!data || (data.side !== "A" && data.side !== "B")) return null;
-  const action = ACTIONS.includes(data.action as ActionKey) ? data.action! : null;
-  return { side: data.side, action };
+  return {
+    side: data.side,
+    action: ACTIONS.includes(data.action as ActionKey) ? data.action! : null,
+    late: data.late === true,
+    dx: typeof data.dx === "number" ? data.dx : null,
+    note: typeof data.note === "string" ? data.note : "",
+  };
 }
 
 function toCombatant(item: Item): Combatant | null {
@@ -59,6 +70,7 @@ function readState(metadata: Metadata): CombatState {
   return {
     round: typeof raw.round === "number" ? raw.round : 1,
     init: { A: die(raw.init?.A), B: die(raw.init?.B) },
+    surprise: { A: raw.surprise?.A === true, B: raw.surprise?.B === true },
     activeId: typeof raw.activeId === "string" ? raw.activeId : null,
   };
 }
@@ -67,22 +79,39 @@ export function writeState(state: CombatState) {
   return OBR.scene.setMetadata({ [STATE_KEY]: state });
 }
 
+/** Adds tokens to a side, keeping whatever they had already declared. */
 export function setSide(ids: string[], side: Side) {
   return OBR.scene.items.updateItems(ids, (items) => {
     for (const item of items) {
       const existing = readCombatantData(item);
-      item.metadata[COMBATANT_KEY] = { side, action: existing?.action ?? null };
+      item.metadata[COMBATANT_KEY] = {
+        action: null,
+        late: false,
+        dx: null,
+        note: "",
+        ...existing,
+        side,
+      };
     }
   });
 }
 
-export function setAction(ids: string[], action: ActionKey | null) {
+/** Writes to tokens directly. Only the GM is guaranteed permission to do this. */
+export function patchCombatants(ids: string[], patch: Declaration | { dx: number | null }) {
   return OBR.scene.items.updateItems(ids, (items) => {
     for (const item of items) {
       const existing = readCombatantData(item);
-      if (existing) item.metadata[COMBATANT_KEY] = { ...existing, action };
+      if (existing) item.metadata[COMBATANT_KEY] = { ...existing, ...patch };
     }
   });
+}
+
+/**
+ * Players may lack permission to edit tokens, so their declarations go to the
+ * GM's client as a message and are written from there.
+ */
+export function requestDeclaration(ids: string[], declaration: Declaration) {
+  return OBR.broadcast.sendMessage(DECLARE_CHANNEL, { ids, declaration });
 }
 
 export function removeCombatants(ids: string[]) {
@@ -97,6 +126,15 @@ export function selectOnMap(id: string) {
 
 export function rollD6(): number {
   return Math.floor(Math.random() * 6) + 1;
+}
+
+async function isGM(): Promise<boolean> {
+  return (await OBR.player.getRole()) === "GM";
+}
+
+/** Absolute URL of a file in public/, wherever the extension is hosted. */
+function assetUrl(file: string): string {
+  return new URL(import.meta.env.BASE_URL + file, window.location.origin).href;
 }
 
 /** Right-click entries on tokens, GM only. */
@@ -138,12 +176,84 @@ export function registerContextMenu() {
   });
 }
 
+/** Keeps only the fields a player is allowed to set, with safe values. */
+function sanitizeDeclaration(raw: unknown): Declaration {
+  const input = (raw ?? {}) as Record<string, unknown>;
+  const clean: Declaration = {};
+  if (input.action === null || ACTIONS.includes(input.action as ActionKey)) {
+    clean.action = input.action as ActionKey | null;
+  }
+  if (typeof input.late === "boolean") clean.late = input.late;
+  if (typeof input.note === "string") clean.note = input.note.slice(0, NOTE_MAX_LENGTH);
+  return clean;
+}
+
+/** GM side of requestDeclaration: applies player declarations for their own side. */
+export function listenForPlayerDeclarations() {
+  OBR.broadcast.onMessage(DECLARE_CHANNEL, async (event) => {
+    if (!(await isGM())) return;
+    const { ids, declaration } = (event.data ?? {}) as { ids?: unknown; declaration?: unknown };
+    if (!Array.isArray(ids)) return;
+    const requested = await OBR.scene.items.getItems(ids.filter((id) => typeof id === "string"));
+    const allowed = requested
+      .filter((item) => item.visible && readCombatantData(item)?.side === PLAYER_SIDE)
+      .map((item) => item.id);
+    if (allowed.length > 0) await patchCombatants(allowed, sanitizeDeclaration(declaration));
+  });
+}
+
+/** Makes the ring on the map match the active combatant. */
+async function syncTurnMarker() {
+  if (!(await OBR.scene.isReady()) || !(await isGM())) return;
+  const { activeId } = readState(await OBR.scene.getMetadata());
+  const markers = await OBR.scene.items.getItems((item) => item.metadata[MARKER_KEY] !== undefined);
+  const current = activeId ? markers.find((marker) => marker.attachedTo === activeId) : undefined;
+  const stale = markers.filter((marker) => marker !== current).map((marker) => marker.id);
+  if (stale.length > 0) await OBR.scene.items.deleteItems(stale);
+  if (!activeId || current) return;
+
+  const [token] = await OBR.scene.items.getItems([activeId]);
+  if (!token) return;
+  const bounds = await OBR.scene.items.getItemBounds([token.id]);
+  const diameter = Math.max(bounds.width, bounds.height) * 1.15;
+  const marker = buildShape()
+    .shapeType("CIRCLE")
+    .width(diameter)
+    .height(diameter)
+    .position(bounds.center)
+    .fillOpacity(0)
+    .strokeColor(MARKER_COLOR)
+    .strokeOpacity(1)
+    .strokeWidth(diameter * 0.05)
+    .attachedTo(token.id)
+    .layer("ATTACHMENT")
+    .locked(true)
+    .disableHit(true)
+    .visible(token.visible)
+    .name("Turn marker")
+    .metadata({ [MARKER_KEY]: true })
+    .build();
+  await OBR.scene.items.addItems([marker]);
+}
+
+/** Runs on the GM's client so there is one writer and every player sees the ring. */
+export function watchTurnMarker() {
+  // Changes can arrive faster than a sync finishes; run them one at a time.
+  let queue: Promise<void> = Promise.resolve();
+  const schedule = () => {
+    queue = queue.then(syncTurnMarker).catch((error) => console.error(error));
+  };
+  OBR.scene.onMetadataChange(schedule);
+  OBR.scene.onReadyChange(schedule);
+  schedule();
+}
+
 /** Live view of everything the tracker needs from Owlbear Rodeo. */
 export function useCombat() {
   const [sceneReady, setSceneReady] = useState(false);
   const [combatants, setCombatants] = useState<Combatant[]>([]);
   const [state, setState] = useState<CombatState>(EMPTY_STATE);
-  const [isGM, setIsGM] = useState(false);
+  const [gm, setGM] = useState(false);
   const [selection, setSelection] = useState<string[]>([]);
 
   useEffect(() => {
@@ -152,10 +262,10 @@ export function useCombat() {
   }, []);
 
   useEffect(() => {
-    OBR.player.getRole().then((role) => setIsGM(role === "GM"));
+    isGM().then(setGM);
     OBR.player.getSelection().then((ids) => setSelection(ids ?? []));
     return OBR.player.onChange((player) => {
-      setIsGM(player.role === "GM");
+      setGM(player.role === "GM");
       setSelection(player.selection ?? []);
     });
   }, []);
@@ -179,5 +289,5 @@ export function useCombat() {
     };
   }, [sceneReady]);
 
-  return { sceneReady, combatants, state, isGM, selection };
+  return { sceneReady, combatants, state, isGM: gm, selection };
 }

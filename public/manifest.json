@@ -1,9 +1,10 @@
 {
   "name": "Hyperborea Combat Tracker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "manifest_version": 1,
   "description": "Side-based combat order for Hyperborea: declare actions, roll initiative, step through.",
   "icon": "/hyp3e-combat-tracker/icon.svg",
+  "background_url": "/hyp3e-combat-tracker/background.html",
   "action": {
     "title": "Hyperborea Combat",
     "icon": "/hyp3e-combat-tracker/icon.svg",

@@ -7,6 +7,7 @@ import {
   Dices,
   Footprints,
   Hand,
+  Hourglass,
   LucideIcon,
   Plus,
   RotateCcw,
@@ -18,11 +19,16 @@ import {
 import { useEffect, useRef, useState } from "react";
 import {
   CombatState,
+  Declaration,
+  EMPTY_STATE,
+  NO_DECLARATION,
+  PLAYER_SIDE,
   SIDE_NAMES,
+  patchCombatants,
   removeCombatants,
+  requestDeclaration,
   rollD6,
   selectOnMap,
-  setAction,
   setSide,
   useCombat,
   writeState,
@@ -31,11 +37,12 @@ import {
   ACTIONS,
   ActionKey,
   Combatant,
-
   Side,
+  isMagic,
   sideOrder,
   sortSide,
   step,
+  surprisedSide,
   turnOrder,
 } from "./order";
 
@@ -84,21 +91,24 @@ export function App() {
 
   const { sides, tie } = sideOrder(state.init);
   const bothRolled = state.init.A !== null && state.init.B !== null;
-  // The referee declares for the opposition in secret, so players only see
-  // declarations (and the order they imply) once initiative is settled.
-  const showActions = isGM || bothRolled;
+  const skippedSide = surprisedSide(state.surprise);
+  // The referee declares for the opposition in secret, so players only see the
+  // other side's declarations (and the order they imply) once the round is set.
+  const revealAll = isGM || bothRolled || skippedSide !== null;
+  const canSee = (side: Side) => revealAll || side === PLAYER_SIDE;
+  const canEdit = (side: Side) => isGM || side === PLAYER_SIDE;
   const visible = (isGM ? combatants : combatants.filter((c) => c.visible)).map((c) =>
-    showActions ? c : { ...c, action: null },
+    canSee(c.side) ? c : { ...c, ...NO_DECLARATION },
   );
-  const order = turnOrder(visible, state.init).map((c) => c.id);
+  const order = turnOrder(visible, state.init, state.surprise).map((c) => c.id);
   const activeIndex = state.activeId ? order.indexOf(state.activeId) : -1;
 
   const update = (patch: Partial<CombatState>) => writeState({ ...state, ...patch });
 
   const startNewRound = async () => {
     // Actions are declared and initiative rolled afresh every round.
-    await setAction(combatants.map((c) => c.id), null);
-    await update({ round: state.round + 1, init: { A: null, B: null }, activeId: null });
+    await patchCombatants(combatants.map((c) => c.id), NO_DECLARATION);
+    await writeState({ ...EMPTY_STATE, round: state.round + 1 });
   };
 
   const stepBy = (direction: 1 | -1) => {
@@ -110,17 +120,25 @@ export function App() {
 
   const endCombat = async () => {
     await removeCombatants(combatants.map((c) => c.id));
-    await writeState({ round: 1, init: { A: null, B: null }, activeId: null });
+    await writeState(EMPTY_STATE);
     setConfirmEnd(false);
   };
 
-  const declare = (combatant: Combatant, action: ActionKey) => {
+  const declare = (combatant: Combatant, declaration: Declaration) => {
     // Declaring on a token that is part of the map selection applies to every
     // selected combatant on that side, so a pack of monsters takes one click.
     const group = selection.includes(combatant.id)
-      ? combatants.filter((c) => c.side === combatant.side && selection.includes(c.id))
+      ? visible.filter((c) => c.side === combatant.side && selection.includes(c.id))
       : [combatant];
-    setAction(group.map((c) => c.id), combatant.action === action ? null : action);
+    const ids = group.map((c) => c.id);
+    if (isGM) patchCombatants(ids, declaration);
+    else requestDeclaration(ids, declaration);
+  };
+
+  const declareAction = (combatant: Combatant, action: ActionKey) => {
+    const next = combatant.action === action ? null : action;
+    // A spell note only makes sense while the declared action is magic.
+    declare(combatant, isMagic(next) ? { action: next } : { action: next, note: "" });
     setPickerOpenId(null);
   };
 
@@ -133,7 +151,8 @@ export function App() {
   }
 
   const renderRow = (combatant: Combatant) => {
-    const showPicker = isGM && (!bothRolled || pickerOpenId === combatant.id);
+    const editable = canEdit(combatant.side);
+    const showPicker = editable && (!bothRolled || pickerOpenId === combatant.id);
     return (
       <li
         key={combatant.id}
@@ -142,24 +161,42 @@ export function App() {
           combatant.id === state.activeId ? "active" : "",
           selection.includes(combatant.id) ? "selected" : "",
           combatant.visible ? "" : "hidden-token",
+          combatant.late ? "late" : "",
         ].join(" ")}
       >
         <button className="who" onClick={() => selectOnMap(combatant.id)} title="Select on map">
           {combatant.imageUrl ? <img src={combatant.imageUrl} alt="" /> : <span className="no-img" />}
           <span className="name">{combatant.name}</span>
+          {combatant.note && <span className="note">{combatant.note}</span>}
         </button>
-        {!showPicker && showActions && (
+        {!showPicker && canSee(combatant.side) && (
           <button
             className="badge"
-            disabled={!isGM}
+            disabled={!editable}
             onClick={() => setPickerOpenId(combatant.id)}
-            title={combatant.action ? ACTION_INFO[combatant.action].label : "No action declared"}
+            title={
+              (combatant.action ? ACTION_INFO[combatant.action].label : "No action declared") +
+              (combatant.late ? ", at end of round" : "")
+            }
           >
             {combatant.action ? <ActionIcon action={combatant.action} /> : "–"}
+            {combatant.late && <Hourglass size={12} />}
           </button>
         )}
         {isGM && (
           <span className="row-tools">
+            <input
+              type="number"
+              min={1}
+              max={25}
+              value={combatant.dx ?? ""}
+              placeholder="DX"
+              title="Dexterity: breaks ties (optional)"
+              onChange={(event) => {
+                const value = parseInt(event.target.value, 10);
+                patchCombatants([combatant.id], { dx: Number.isNaN(value) ? null : value });
+              }}
+            />
             <button
               onClick={() => setSide([combatant.id], combatant.side === "A" ? "B" : "A")}
               title={`Move to ${SIDE_NAMES[combatant.side === "A" ? "B" : "A"]}`}
@@ -177,12 +214,36 @@ export function App() {
               <button
                 key={action}
                 className={combatant.action === action ? "chosen" : ""}
-                onClick={() => declare(combatant, action)}
+                onClick={() => declareAction(combatant, action)}
                 title={ACTION_INFO[action].label}
               >
                 <ActionIcon action={action} />
               </button>
             ))}
+            <button
+              className={combatant.late ? "chosen late-toggle" : "late-toggle"}
+              onClick={() => declare(combatant, { late: !combatant.late })}
+              title="Act at end of round (delay or last strike)"
+            >
+              <Hourglass size={16} />
+            </button>
+            {isMagic(combatant.action) && (
+              <input
+                // Remount when the stored note changes so the field shows it.
+                key={combatant.note}
+                className="note-input"
+                defaultValue={combatant.note}
+                maxLength={60}
+                placeholder="Spell being cast"
+                onBlur={(event) => {
+                  const note = event.target.value.trim();
+                  if (note !== combatant.note) declare(combatant, { note });
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.currentTarget.blur();
+                }}
+              />
+            )}
           </div>
         )}
       </li>
@@ -190,14 +251,29 @@ export function App() {
   };
 
   const renderSide = (side: Side, position: number) => {
-    const members = sortSide(visible, side);
+    const members = sortSide(visible, side, tie);
+    const surprised = state.surprise[side];
     const addable = selection.filter((id) => !members.some((c) => c.id === id));
     const roll = state.init[side];
     return (
-      <section key={side} className={`side side-${side}`}>
+      <section
+        key={side}
+        className={`side side-${side} ${skippedSide === side ? "skipped" : ""}`}
+      >
         <header>
           <h2>{SIDE_NAMES[side]}</h2>
           {bothRolled && <span className="rank">{tie ? "tie" : position === 0 ? "1st" : "2nd"}</span>}
+          {isGM && state.round === 1 ? (
+            <button
+              className={surprised ? "chip on" : "chip"}
+              onClick={() => update({ surprise: { ...state.surprise, [side]: !surprised } })}
+              title="Surprised: takes no actions in round 1"
+            >
+              Surprised
+            </button>
+          ) : (
+            surprised && <span className="chip on">Surprised</span>
+          )}
           <span className="spacer" />
           {isGM ? (
             <>
@@ -254,7 +330,12 @@ export function App() {
         )}
       </div>
       {tie && (
-        <p className="tie">Tied roll: both sides act simultaneously, phase by phase. Reroll if you prefer.</p>
+        <p className="tie">
+          Tied roll: everyone acts in DX order; those without a DX follow, phase by phase.
+        </p>
+      )}
+      {state.surprise.A && state.surprise.B && (
+        <p className="tie">Both sides surprised: it cancels out.</p>
       )}
       <div className="sides">{sides.map(renderSide)}</div>
       {isGM && (

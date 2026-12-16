@@ -16,20 +16,28 @@ unless asked.
 - The `/hyp3e-combat-tracker/` base path is set in `vite.config.ts` and repeated in `public/manifest.json`; change both together.
 
 ## Layout
-- `src/order.ts` — pure ordering rules (combat sequence rank, side order, ties, stepping). Keep it free of SDK imports so it stays testable.
-- `src/obr.ts` — all Owlbear SDK reads/writes, context menu, `useCombat` hook
+- `src/order.ts` — pure ordering rules (combat sequence rank, side order, ties, DX, delay, surprise, stepping). Keep it free of SDK imports so it stays testable.
+- `src/obr.ts` — all Owlbear SDK reads/writes, context menu, player declaration messages, turn marker, `useCombat` hook
 - `src/App.tsx` — the popover UI
+- `src/background.ts` + `background.html` — always-loaded page (manifest `background_url`): context menu, GM-side handling of player declarations, turn marker
 - `public/manifest.json` — extension manifest
 
 ## Data model
-- Token metadata `com.hyp3e-combat-tracker/combatant`: `{ side: "A" | "B", action }`
-- Scene metadata `com.hyp3e-combat-tracker/state`: `{ round, init: { A, B }, activeId }`
+- Token metadata `com.hyp3e-combat-tracker/combatant`: `{ side: "A" | "B", action, late, dx, note }`
+- Scene metadata `com.hyp3e-combat-tracker/state`: `{ round, init: { A, B }, surprise: { A, B }, activeId }`
+- Turn marker: a ring shape attached to the active token, tagged `com.hyp3e-combat-tracker/turn-marker`, managed only by the GM's background page
 
 ## Rules encoded
-- Within a side: melee, missile, magic, move, move+melee, move+missile, move+magic, other; undeclared last.
-- Higher d6 acts first. A tie interleaves both sides phase by phase (no DX tracking).
-- Declarations and initiative reset every round.
-- Players see a read-only list; declarations stay hidden from them until both sides have rolled.
+- Within a side: melee, missile, magic, move, move+melee, move+missile, move+magic, other; undeclared last. DX (optional) orders combatants taking the same action.
+- Higher d6 acts first. On a tie everyone goes in DX order regardless of sequence; combatants without DX follow, phase by phase.
+- `late` (delay / last strike) acts at the end of the round, that subset in initiative order.
+- Surprise is a round-1 toggle per side: the surprised side is skipped; mutual surprise cancels.
+- Action, late, note, initiative and surprise reset every round; side and DX persist.
+
+## Players
+- Side A ("Party") is the players' side. Any player may declare for any visible Party combatant (the rulebook's "caller"); there is no per-token ownership.
+- Players cannot reliably edit tokens, so their declarations are sent with `OBR.broadcast` and written by the GM's background page. The GM must be connected.
+- Players never see Foes' declarations until both sides have rolled (or one side is surprised). Hidden tokens never show.
 
 ## Notes
 - `hyp3e-vol-1_clean.txt` is the copyrighted rulebook: gitignored, never commit or publish it.

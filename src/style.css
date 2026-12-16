@@ -73,3 +73,25 @@ ul { list-style: none; margin: 0; padding: 0; }
 .picker button.chosen { color: var(--text); background: var(--hover); outline: 1px solid var(--side); }
 .action-icon { position: relative; display: inline-flex; }
 .moving-mark { position: absolute; left: -6px; bottom: -5px; }
+
+.side.skipped ul { opacity: 0.4; }
+.chip {
+  font-size: 11px; padding: 1px 6px; margin-left: 6px; border-radius: 10px;
+  color: var(--muted); border: 1px solid var(--line);
+}
+.chip.on { color: var(--text); border-color: var(--side); background: var(--hover); }
+.note { color: var(--muted); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.late .name { font-style: italic; }
+.badge { gap: 2px; }
+.row-tools input { width: 34px; }
+.row-tools input, .note-input {
+  font: inherit; color: inherit; padding: 2px 4px;
+  background: none; border: 1px solid var(--line); border-radius: 6px;
+}
+.row-tools input { text-align: center; }
+.picker { flex-wrap: wrap; }
+.picker .late-toggle { margin-left: 8px; }
+.note-input { flex-basis: 100%; margin: 2px 6px 0 0; }
+/* The number spinners waste the little width these fields have. */
+input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }

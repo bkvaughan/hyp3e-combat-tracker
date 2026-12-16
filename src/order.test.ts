@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { Combatant, sideOrder, step, turnOrder } from "./order";
+import { Combatant, sideOrder, sortSide, step, surprisedSide, turnOrder } from "./order";
 
-function c(id: string, side: "A" | "B", action: Combatant["action"]): Combatant {
-  return { id, name: id, side, action, visible: true };
+function c(
+  id: string,
+  side: "A" | "B",
+  action: Combatant["action"],
+  extra: Partial<Combatant> = {},
+): Combatant {
+  return { id, name: id, side, action, late: false, dx: null, note: "", visible: true, ...extra };
 }
 
 const fighter = c("fighter", "A", "moveMelee");
@@ -28,10 +33,55 @@ describe("turnOrder", () => {
     expect(sideOrder({ A: null, B: 6 })).toEqual({ sides: ["A", "B"], tie: false });
   });
 
-  it("interleaves both sides by phase on a tie", () => {
+  it("interleaves both sides by phase on a tie when nobody has DX", () => {
     expect(ids(turnOrder(all, { A: 3, B: 3 }))).toEqual([
       "orc", "archer", "mage", "shaman", "fighter", "undecided",
     ]);
+  });
+});
+
+describe("delay and last strike", () => {
+  const lateFighter = c("fighter", "A", "moveMelee", { late: true });
+  const lateOrc = c("orc", "B", "melee", { late: true });
+  const goblin = c("goblin", "B", "missile");
+
+  it("moves late combatants to the end of the round, in initiative order", () => {
+    const order = turnOrder([lateFighter, archer, lateOrc, goblin], { A: 2, B: 5 });
+    expect(ids(order)).toEqual(["goblin", "archer", "orc", "fighter"]);
+  });
+
+  it("shows late combatants at the bottom of their own side", () => {
+    expect(ids(sortSide([lateFighter, archer, mage], "A"))).toEqual(["archer", "mage", "fighter"]);
+  });
+});
+
+describe("dexterity", () => {
+  const quick = c("quick", "A", "melee", { dx: 16 });
+  const slow = c("slow", "A", "melee", { dx: 8 });
+  const caster = c("caster", "A", "magic", { dx: 18 });
+  const wolf = c("wolf", "B", "melee", { dx: 12 });
+  const zombie = c("zombie", "B", "melee");
+
+  it("orders combatants taking the same action by DX, without overriding the sequence", () => {
+    expect(ids(turnOrder([slow, caster, quick], { A: 4, B: 1 }))).toEqual(["quick", "slow", "caster"]);
+  });
+
+  it("orders everyone by DX on a tie, regardless of the sequence", () => {
+    expect(ids(turnOrder([slow, caster, quick, wolf, zombie], { A: 3, B: 3 }))).toEqual([
+      "caster", "quick", "wolf", "slow", "zombie",
+    ]);
+  });
+});
+
+describe("surprise", () => {
+  it("skips the surprised side", () => {
+    const order = turnOrder(all, { A: 1, B: 6 }, { A: false, B: true });
+    expect(ids(order)).toEqual(["archer", "mage", "fighter", "undecided"]);
+  });
+
+  it("cancels out when both sides are surprised", () => {
+    expect(surprisedSide({ A: true, B: true })).toBe(null);
+    expect(turnOrder(all, { A: 1, B: 6 }, { A: true, B: true })).toHaveLength(all.length);
   });
 });
 

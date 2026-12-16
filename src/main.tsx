@@ -2,7 +2,6 @@ import OBR from "@owlbear-rodeo/sdk";
 import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { App } from "./App";
-import { registerContextMenu } from "./obr";
 import "./style.css";
 
 /** The SDK only works inside Owlbear Rodeo, and only once it reports ready. */
@@ -12,7 +11,6 @@ function PluginGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!OBR.isAvailable) return;
     OBR.onReady(() => {
-      registerContextMenu();
       OBR.theme.getTheme().then((theme) => applyTheme(theme.mode));
       OBR.theme.onChange((theme) => applyTheme(theme.mode));
       setReady(true);

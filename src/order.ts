@@ -1,5 +1,4 @@
 export type Side = "A" | "B";
-export const SIDES: Side[] = ["A", "B"];
 
 // Listed in the rulebook's combat sequence order: the index is the sort rank.
 export const ACTIONS = [
@@ -19,15 +18,35 @@ export interface Combatant {
   name: string;
   side: Side;
   action: ActionKey | null;
+  /** Delay or last strike: acts at the end of the round. */
+  late: boolean;
+  /** Dexterity, used to break ties. Optional. */
+  dx: number | null;
+  /** Free text for the declaration, e.g. the spell being cast. */
+  note: string;
   imageUrl?: string;
   visible: boolean;
 }
 
 export type Initiative = Record<Side, number | null>;
+export type Surprise = Record<Side, boolean>;
+
+export function isMagic(action: ActionKey | null): boolean {
+  return action === "magic" || action === "moveMagic";
+}
 
 /** Undeclared combatants sort after every declared action. */
 export function phaseRank(action: ActionKey | null): number {
   return action ? ACTIONS.indexOf(action) : ACTIONS.length;
+}
+
+function byPhase(a: Combatant, b: Combatant): number {
+  return phaseRank(a.action) - phaseRank(b.action);
+}
+
+/** Highest dexterity first; combatants without a score go last. */
+function byDx(a: Combatant, b: Combatant): number {
+  return (b.dx ?? -1) - (a.dx ?? -1);
 }
 
 function byName(a: Combatant, b: Combatant): number {
@@ -37,10 +56,24 @@ function byName(a: Combatant, b: Combatant): number {
   );
 }
 
-export function sortSide(combatants: Combatant[], side: Side): Combatant[] {
+/**
+ * Normally the combat sequence decides order and DX only separates combatants
+ * taking the same action. On a tied initiative roll DX decides first,
+ * regardless of the sequence.
+ */
+function comparator(tie: boolean) {
+  return (a: Combatant, b: Combatant) =>
+    tie
+      ? byDx(a, b) || byPhase(a, b) || a.side.localeCompare(b.side) || byName(a, b)
+      : byPhase(a, b) || byDx(a, b) || byName(a, b);
+}
+
+/** One side as displayed: end-of-round combatants sink to the bottom. */
+export function sortSide(combatants: Combatant[], side: Side, tie = false): Combatant[] {
+  const compare = comparator(tie);
   return combatants
     .filter((c) => c.side === side)
-    .sort((a, b) => phaseRank(a.action) - phaseRank(b.action) || byName(a, b));
+    .sort((a, b) => Number(a.late) - Number(b.late) || compare(a, b));
 }
 
 /** Which side acts first. Until both sides have rolled, keep a fixed order. */
@@ -51,21 +84,36 @@ export function sideOrder(init: Initiative): { sides: Side[]; tie: boolean } {
   return { sides: A > B ? ["A", "B"] : ["B", "A"], tie: false };
 }
 
+/** The side that loses its actions this round. Mutual surprise cancels out. */
+export function surprisedSide(surprise: Surprise): Side | null {
+  if (surprise.A === surprise.B) return null;
+  return surprise.A ? "A" : "B";
+}
+
 /**
- * The order combatants are stepped through. On a tied roll both sides act
- * simultaneously, so they are interleaved phase by phase.
+ * The order combatants are stepped through: everyone acting normally, then
+ * everyone who delayed or chose last strike, each subset in initiative order.
  */
-export function turnOrder(combatants: Combatant[], init: Initiative): Combatant[] {
+export function turnOrder(
+  combatants: Combatant[],
+  init: Initiative,
+  surprise: Surprise = { A: false, B: false },
+): Combatant[] {
   const { sides, tie } = sideOrder(init);
-  if (tie) {
-    return [...combatants].sort(
-      (a, b) =>
-        phaseRank(a.action) - phaseRank(b.action) ||
-        a.side.localeCompare(b.side) ||
-        byName(a, b),
-    );
-  }
-  return sides.flatMap((side) => sortSide(combatants, side));
+  const skipped = surprisedSide(surprise);
+  const acting = combatants.filter((c) => c.side !== skipped);
+
+  const inInitiativeOrder = (subset: Combatant[]) =>
+    tie
+      ? [...subset].sort(comparator(true))
+      : sides.flatMap((side) =>
+          subset.filter((c) => c.side === side).sort(comparator(false)),
+        );
+
+  return [
+    ...inInitiativeOrder(acting.filter((c) => !c.late)),
+    ...inInitiativeOrder(acting.filter((c) => c.late)),
+  ];
 }
 
 /**
