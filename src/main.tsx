@@ -1,4 +1,4 @@
-import OBR from "@owlbear-rodeo/sdk";
+import OBR, { Theme } from "@owlbear-rodeo/sdk";
 import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { App } from "./App";
@@ -11,8 +11,8 @@ function PluginGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!OBR.isAvailable) return;
     OBR.onReady(() => {
-      OBR.theme.getTheme().then((theme) => applyTheme(theme.mode));
-      OBR.theme.onChange((theme) => applyTheme(theme.mode));
+      OBR.theme.getTheme().then(applyTheme);
+      OBR.theme.onChange(applyTheme);
       setReady(true);
     });
   }, []);
@@ -23,8 +23,11 @@ function PluginGate({ children }: { children: React.ReactNode }) {
   return ready ? <>{children}</> : null;
 }
 
-function applyTheme(mode: "DARK" | "LIGHT") {
-  document.documentElement.dataset.theme = mode.toLowerCase();
+function applyTheme(theme: Theme) {
+  const root = document.documentElement;
+  root.dataset.theme = theme.mode.toLowerCase();
+  // The sticky step controls need a solid backdrop that matches the popover.
+  root.style.setProperty("--paper", theme.background.paper);
 }
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

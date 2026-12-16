@@ -19,9 +19,9 @@
   --active: rgba(120, 80, 220, 0.2);
 }
 * { box-sizing: border-box; }
-body { margin: 0; overflow: hidden; }
-.app { display: flex; flex-direction: column; max-height: 720px; }
-.sides { overflow-y: auto; min-height: 0; }
+/* The page itself scrolls when the list is taller than the popover. */
+html { scrollbar-width: thin; }
+body { margin: 0; }
 .spacer { flex: 1; }
 .notice, .empty { color: var(--muted); padding: 10px 12px; margin: 0; }
 .tie { margin: 0; padding: 4px 12px 6px; color: var(--muted); font-size: 12px; }
@@ -37,7 +37,11 @@ button.primary { background: var(--hover); font-weight: 600; }
 button.danger { color: var(--side-B); font-weight: 600; }
 
 .topbar, .controls { display: flex; align-items: center; gap: 4px; padding: 8px 10px; }
-.controls { border-top: 1px solid var(--line); }
+.controls {
+  border-top: 1px solid var(--line);
+  /* Stay reachable while the list scrolls underneath. */
+  position: sticky; bottom: 0; background: var(--paper, #222639);
+}
 
 .side header {
   display: flex; align-items: center; gap: 4px; padding: 4px 10px;

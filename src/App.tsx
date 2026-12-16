@@ -47,6 +47,8 @@ import {
 } from "./order";
 
 const MAX_HEIGHT = 720;
+/** Room to leave for Owlbear's toolbar above the popover and a margin below. */
+const VIEWPORT_MARGIN = 110;
 
 const ACTION_INFO: Record<ActionKey, { label: string; icon: LucideIcon; moving: boolean }> = {
   melee: { label: "Melee", icon: Sword, moving: false },
@@ -69,13 +71,18 @@ function ActionIcon({ action }: { action: ActionKey }) {
   );
 }
 
-/** Keeps the Owlbear popover as tall as its content, up to a cap. */
+/**
+ * Keeps the Owlbear popover as tall as its content, but never taller than the
+ * window can show: past that point the page inside the popover scrolls.
+ */
 function useAutoHeight() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!ref.current) return;
-    const observer = new ResizeObserver(([entry]) => {
-      OBR.action.setHeight(Math.min(Math.ceil(entry.contentRect.height) + 1, MAX_HEIGHT));
+    const observer = new ResizeObserver(async ([entry]) => {
+      const content = Math.ceil(entry.borderBoxSize[0].blockSize) + 1;
+      const available = (await OBR.viewport.getHeight()) - VIEWPORT_MARGIN;
+      OBR.action.setHeight(Math.max(200, Math.min(content, MAX_HEIGHT, available)));
     });
     observer.observe(ref.current);
     return () => observer.disconnect();
