@@ -1,0 +1,4 @@
+node_modules
+dist
+# Copyrighted rulebook text: keep it out of any repo
+hyp3e-vol-1_clean.txt
