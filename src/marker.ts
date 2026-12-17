@@ -46,9 +46,9 @@ export const MARKER_SCALE = 1.6;
 /** Ring radius as a fraction of the effect's half-width: 15% outside the token. */
 export const MARKER_RADIUS = 1.15 / MARKER_SCALE;
 /**
- * A mid-toned blue: it stands out about equally against white paper and black
- * ink, which pale yellow does not.
+ * A light blue: soft against white paper, yet still clear of it and of black
+ * ink, which pale yellow was not.
  */
-export const MARKER_HEX = "#1a73e8";
+export const MARKER_HEX = "#5aa9f5";
 /** MARKER_HEX as 0-1 red, green, blue, the form the shader takes. */
-export const MARKER_RGB = { x: 0.102, y: 0.451, z: 0.91 };
+export const MARKER_RGB = { x: 0.353, y: 0.663, z: 0.961 };
