@@ -172,7 +172,8 @@ export function App() {
   const stepBy = (direction: 1 | -1) => {
     const next = step(order, state.activeId, direction);
     if (next === "end") return startNewRound();
-    if (next) selectOnMap(next);
+    // The ring marks the active token. Selecting it too would pop up Owlbear's
+    // token controls on every step.
     return update({ activeId: next });
   };
 
