@@ -1,6 +1,15 @@
 import OBR, { buildShape, isImage, Item, Metadata } from "@owlbear-rodeo/sdk";
 import { useEffect, useState } from "react";
-import { ACTIONS, ActionKey, Combatant, Initiative, Side, Surprise } from "./order";
+import {
+  ACTIONS,
+  ActionKey,
+  Combatant,
+  Initiative,
+  Side,
+  Surprise,
+  successor,
+  turnOrder,
+} from "./order";
 
 const ID = "com.hyp3e-combat-tracker";
 /** Per-token metadata: side, declaration and dexterity. */
@@ -236,13 +245,51 @@ async function syncTurnMarker() {
   await OBR.scene.items.addItems([marker]);
 }
 
+/** Changes can arrive faster than a task finishes; run them one at a time. */
+function inSequence(task: () => Promise<void>): () => void {
+  let queue: Promise<void> = Promise.resolve();
+  return () => {
+    queue = queue.then(task).catch((error) => console.error(error));
+  };
+}
+
 /** Runs on the GM's client so there is one writer and every player sees the ring. */
 export function watchTurnMarker() {
-  // Changes can arrive faster than a sync finishes; run them one at a time.
-  let queue: Promise<void> = Promise.resolve();
-  const schedule = () => {
-    queue = queue.then(syncTurnMarker).catch((error) => console.error(error));
+  const schedule = inSequence(syncTurnMarker);
+  OBR.scene.onMetadataChange(schedule);
+  OBR.scene.onReadyChange(schedule);
+  schedule();
+}
+
+/**
+ * When the active combatant leaves the order (removed from combat, token
+ * deleted, side surprised), passes the turn to whoever was due next. Without
+ * this the tracker loses its place and the round starts over. Lives on the
+ * GM's background page so it covers every way a combatant can disappear.
+ */
+export function watchActiveCombatant() {
+  let previousOrder: string[] = [];
+  const check = async () => {
+    if (!(await OBR.scene.isReady()) || !(await isGM())) {
+      previousOrder = [];
+      return;
+    }
+    const [items, metadata] = await Promise.all([
+      OBR.scene.items.getItems((item) => item.metadata[COMBATANT_KEY] !== undefined),
+      OBR.scene.getMetadata(),
+    ]);
+    const state = readState(metadata);
+    const combatants = items.map(toCombatant).filter((c): c is Combatant => c !== null);
+    const order = turnOrder(combatants, state.init, state.surprise).map((c) => c.id);
+    const before = previousOrder;
+    previousOrder = order;
+    const { activeId } = state;
+    if (activeId && !order.includes(activeId) && before.includes(activeId)) {
+      await writeState({ ...state, activeId: successor(before, activeId, order) });
+    }
   };
+  const schedule = inSequence(check);
+  OBR.scene.items.onChange(schedule);
   OBR.scene.onMetadataChange(schedule);
   OBR.scene.onReadyChange(schedule);
   schedule();

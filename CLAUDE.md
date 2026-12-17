@@ -26,6 +26,7 @@ unless asked.
 - Token metadata `com.hyp3e-combat-tracker/combatant`: `{ side: "A" | "B", action, late, dx, note }`
 - Scene metadata `com.hyp3e-combat-tracker/state`: `{ round, init: { A, B }, surprise: { A, B }, activeId }`
 - Turn marker: a ring shape attached to the active token, tagged `com.hyp3e-combat-tracker/turn-marker`, managed only by the GM's background page
+- If the active combatant leaves the order (removed, token deleted, side surprised), the GM's background page (`watchActiveCombatant`) passes `activeId` to whoever was due next. When resetting state and removing combatants together, write state first so this watcher does not write over the reset.
 
 ## Rules encoded
 - Within a side: melee, missile, magic, move, move+melee, move+missile, move+magic, other; undeclared last. DX (optional) orders combatants taking the same action.

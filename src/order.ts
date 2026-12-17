@@ -117,6 +117,26 @@ export function turnOrder(
 }
 
 /**
+ * Who takes over when the active combatant drops out of the order: whoever
+ * was due next, so the round carries on from the same place. If nobody was
+ * left to act it falls back to the one before, never restarting the round.
+ */
+export function successor(
+  previousOrder: string[],
+  activeId: string,
+  remaining: string[],
+): string | null {
+  const index = previousOrder.indexOf(activeId);
+  if (index === -1) return null;
+  const stillHere = (id: string) => remaining.includes(id);
+  return (
+    previousOrder.slice(index + 1).find(stillHere) ??
+    previousOrder.slice(0, index).reverse().find(stillHere) ??
+    null
+  );
+}
+
+/**
  * The next active combatant. Returns "end" when stepping past the last one,
  * and null when stepping back before the first.
  */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Combatant, sideOrder, sortSide, step, surprisedSide, turnOrder } from "./order";
+import { Combatant, sideOrder, sortSide, step, successor, surprisedSide, turnOrder } from "./order";
 
 function c(
   id: string,
@@ -82,6 +82,20 @@ describe("surprise", () => {
   it("cancels out when both sides are surprised", () => {
     expect(surprisedSide({ A: true, B: true })).toBe(null);
     expect(turnOrder(all, { A: 1, B: 6 }, { A: true, B: true })).toHaveLength(all.length);
+  });
+});
+
+describe("successor", () => {
+  const order = ["a", "b", "c", "d"];
+  it("hands the turn to whoever was due next", () => {
+    expect(successor(order, "b", ["a", "c", "d"])).toBe("c");
+    expect(successor(order, "b", ["a", "d"])).toBe("d");
+  });
+  it("falls back to the one before when the last combatant leaves", () => {
+    expect(successor(order, "d", ["a", "b", "c"])).toBe("c");
+  });
+  it("returns null when nobody is left", () => {
+    expect(successor(order, "b", [])).toBe(null);
   });
 });
 
