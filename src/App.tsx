@@ -158,6 +158,8 @@ export function App() {
   );
   const order = turnOrder(visible, state.init, state.surprise).map((c) => c.id);
   const activeIndex = state.activeId ? order.indexOf(state.activeId) : -1;
+  /** The referee has pressed Start: the order is set and initiative is locked. */
+  const started = state.activeId !== null;
 
   const update = (patch: Partial<CombatState>) => writeState({ ...state, ...patch });
 
@@ -322,7 +324,6 @@ export function App() {
   const renderSide = (side: Side, position: number) => {
     // Rows only snap into acting order once the referee starts the round;
     // until then they hold still so declaring does not shuffle the list.
-    const started = state.activeId !== null;
     const members = started ? sortSide(visible, side, tie) : rosterSide(visible, side);
     const surprised = state.surprise[side];
     const addable = selection.filter((id) => !members.some((c) => c.id === id));
@@ -362,7 +363,8 @@ export function App() {
                 max={6}
                 value={roll ?? ""}
                 placeholder="d6"
-                title="Initiative (type a roll or use the dice)"
+                disabled={started}
+                title={started ? "Initiative is locked once the round has started" : "Initiative (type a roll or use the dice)"}
                 onChange={(event) => {
                   const value = parseInt(event.target.value, 10);
                   update({ init: { ...state.init, [side]: value >= 1 && value <= 6 ? value : null } });
@@ -370,6 +372,7 @@ export function App() {
               />
               <button
                 onClick={() => update({ init: { ...state.init, [side]: rollD6() } })}
+                disabled={started}
                 title={`Roll initiative for ${SIDE_NAMES[side]}`}
               >
                 <Dices size={14} />
@@ -389,6 +392,10 @@ export function App() {
   };
 
   const atEnd = activeIndex !== -1 && activeIndex === order.length - 1;
+  // The order is not known until both sides have rolled. A surprise round is
+  // the exception: only one side acts, so there is nothing to roll for.
+  const canStart = bothRolled || skippedSide !== null;
+  const startBlocked = activeIndex === -1 && !canStart;
 
   return (
     <div ref={rootRef} className="app">
@@ -396,7 +403,11 @@ export function App() {
         <strong>Round {state.round}</strong>
         <span className="spacer" />
         {isGM && (
-          <button className="text" onClick={() => update({ init: { A: rollD6(), B: rollD6() } })}>
+          <button
+            className="text"
+            onClick={() => update({ init: { A: rollD6(), B: rollD6() } })}
+            disabled={started}
+          >
             <Dices size={14} /> Roll both
           </button>
         )}
@@ -415,7 +426,12 @@ export function App() {
           <button onClick={() => stepBy(-1)} disabled={activeIndex <= -1} title="Previous combatant">
             <ChevronLeft size={16} />
           </button>
-          <button className="text primary" onClick={() => stepBy(1)} disabled={order.length === 0}>
+          <button
+            className="text primary"
+            onClick={() => stepBy(1)}
+            disabled={order.length === 0 || startBlocked}
+            title={startBlocked ? "Roll initiative for both sides first" : undefined}
+          >
             {activeIndex === -1 ? "Start" : atEnd ? "End round" : "Next"} <ChevronRight size={16} />
           </button>
           <span className="spacer" />
