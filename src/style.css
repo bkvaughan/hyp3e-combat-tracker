@@ -56,6 +56,8 @@ button.danger { color: var(--side-B); font-weight: 600; }
   width: 38px; font: inherit; color: inherit; text-align: center; padding: 2px;
   background: none; border: 1px solid var(--line); border-radius: 6px;
 }
+/* Initiative: outlined in the side's colour so it is not mistaken for a DX box. */
+.side header input { border: 1.5px solid var(--side); font-weight: 600; }
 .roll { font-weight: 600; min-width: 16px; text-align: center; }
 
 ul { list-style: none; margin: 0; padding: 0; }
