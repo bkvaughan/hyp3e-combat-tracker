@@ -3,8 +3,8 @@
  * client and supplies `size` (the effect's pixel size) and `time` (seconds),
  * so the animation costs no network traffic: the item itself never changes.
  *
- * The motion is kept quiet on purpose: the glow breathes slowly and a soft
- * highlight drifts round the ring, enough to catch the eye without flashing.
+ * The ring itself is dim; a bright arc circles it and the glow breathes, so
+ * the movement is plain to see on a busy map without anything flashing.
  */
 export const MARKER_SKSL = `
 uniform vec2 size;
@@ -23,13 +23,14 @@ half4 main(float2 coord) {
 
   // One breath roughly every three seconds.
   float breath = 0.5 + 0.5 * sin(time * 2.1);
-  float glow = exp(-fromRing * fromRing / 0.006) * (0.22 + 0.2 * breath);
+  float halo = exp(-fromRing * fromRing / 0.008);
 
-  // A brighter arc that takes about ten seconds to circle the token.
+  // A bright arc that circles the token about every four seconds.
   float angle = atan(p.y, p.x);
-  float sweep = pow(0.5 + 0.5 * cos(angle - time * 0.63), 3.0);
+  float sweep = pow(0.5 + 0.5 * cos(angle - time * 1.5), 3.0);
 
-  float alpha = clamp(line * (0.6 + 0.4 * sweep) + glow, 0.0, 1.0);
+  float glow = halo * (0.1 + 0.3 * breath + 0.35 * sweep);
+  float alpha = clamp(line * (0.3 + 0.7 * sweep) + glow, 0.0, 1.0);
   // Skia expects premultiplied colour.
   return half4(color * alpha, alpha);
 }

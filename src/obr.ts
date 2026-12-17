@@ -216,10 +216,11 @@ async function syncTurnMarker() {
   if (!(await OBR.scene.isReady()) || !(await isGM())) return;
   const { activeId } = readState(await OBR.scene.getMetadata());
   const markers = await OBR.scene.items.getItems((item) => item.metadata[MARKER_KEY] !== undefined);
-  // Only an effect counts: rings drawn by older versions were plain shapes
-  // and get replaced.
+  // Only a ring running today's shader counts: ones drawn by older versions
+  // (plain shapes, earlier shaders) get replaced.
+  const isCurrentRing = (marker: Item) => isEffect(marker) && marker.sksl === MARKER_SKSL;
   const current = activeId
-    ? markers.find((marker) => marker.attachedTo === activeId && isEffect(marker))
+    ? markers.find((marker) => marker.attachedTo === activeId && isCurrentRing(marker))
     : undefined;
   const stale = markers.filter((marker) => marker !== current).map((marker) => marker.id);
   if (stale.length > 0) await OBR.scene.items.deleteItems(stale);
