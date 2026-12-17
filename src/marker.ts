@@ -3,10 +3,9 @@
  * client and supplies `size` (the effect's pixel size) and `time` (seconds),
  * so the animation costs no network traffic: the item itself never changes.
  *
- * A solid gold ring that swells with a two-second pulse, an amber halo that
- * brightens with it, and a ripple that spreads outward and fades each beat.
- * The halo and ripple are a deeper amber than the ring because pale yellow
- * all but disappears on a light map.
+ * A solid gold ring that swells with a two-second pulse, a halo of the same
+ * gold that brightens with it, and a ripple that spreads outward and fades
+ * each beat.
  */
 export const MARKER_SKSL = `
 uniform vec2 size;
@@ -35,12 +34,10 @@ half4 main(float2 coord) {
   float fade = (1.0 - beat) * (1.0 - beat);
   float ripple = exp(-fromRipple * fromRipple / 0.0008) * fade * 0.9;
 
-  vec3 amber = color * vec3(1.0, 0.72, 0.35);
   float glow = clamp(halo + ripple, 0.0, 1.0);
-  vec3 rgb = mix(amber, color, line);
   float alpha = clamp(line + glow * (1.0 - line), 0.0, 1.0);
   // Skia expects premultiplied colour.
-  return half4(rgb * alpha, alpha);
+  return half4(color * alpha, alpha);
 }
 `;
 
