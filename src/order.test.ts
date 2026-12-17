@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Combatant, sideOrder, sortSide, step, successor, surprisedSide, turnOrder } from "./order";
+import { Combatant, rosterSide, sideOrder, sortSide, step, successor, surprisedSide, turnOrder } from "./order";
 
 function c(
   id: string,
@@ -52,6 +52,15 @@ describe("delay and last strike", () => {
 
   it("shows late combatants at the bottom of their own side", () => {
     expect(ids(sortSide([lateFighter, archer, mage], "A"))).toEqual(["archer", "mage", "fighter"]);
+  });
+});
+
+describe("rosterSide", () => {
+  it("lists a side by name whatever has been declared", () => {
+    const late = c("archer", "A", "missile", { late: true, dx: 3 });
+    expect(ids(rosterSide([mage, fighter, late, orc, undecided], "A"))).toEqual([
+      "archer", "fighter", "mage", "undecided",
+    ]);
   });
 });
 

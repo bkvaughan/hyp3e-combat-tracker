@@ -39,6 +39,7 @@ import {
   Combatant,
   Side,
   isMagic,
+  rosterSide,
   sideOrder,
   sortSide,
   step,
@@ -300,7 +301,10 @@ export function App() {
   };
 
   const renderSide = (side: Side, position: number) => {
-    const members = sortSide(visible, side, tie);
+    // Rows only snap into acting order once the referee starts the round;
+    // until then they hold still so declaring does not shuffle the list.
+    const started = state.activeId !== null;
+    const members = started ? sortSide(visible, side, tie) : rosterSide(visible, side);
     const surprised = state.surprise[side];
     const addable = selection.filter((id) => !members.some((c) => c.id === id));
     const roll = state.init[side];

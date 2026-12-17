@@ -34,6 +34,7 @@ unless asked.
 - `late` (delay / last strike) acts at the end of the round, that subset in initiative order.
 - Surprise is a round-1 toggle per side: the surprised side is skipped; mutual surprise cancels.
 - Action, late, note, initiative and surprise reset every round; side and DX persist.
+- Display: until the GM presses Start (`activeId` set), each side lists by name and does not reorder as actions are declared; after that rows sort into acting order.
 
 ## Players
 - Side A ("Party") is the players' side. Any player may declare for any visible Party combatant (the rulebook's "caller"); there is no per-token ownership.

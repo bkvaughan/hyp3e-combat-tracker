@@ -68,7 +68,15 @@ function comparator(tie: boolean) {
       : byPhase(a, b) || byDx(a, b) || byName(a, b);
 }
 
-/** One side as displayed: end-of-round combatants sink to the bottom. */
+/**
+ * One side as displayed while actions are still being declared: a fixed order
+ * by name, so rows do not jump around under people as they pick.
+ */
+export function rosterSide(combatants: Combatant[], side: Side): Combatant[] {
+  return combatants.filter((c) => c.side === side).sort(byName);
+}
+
+/** One side as displayed once the round is under way: end-of-round combatants sink to the bottom. */
 export function sortSide(combatants: Combatant[], side: Side, tie = false): Combatant[] {
   const compare = comparator(tie);
   return combatants
