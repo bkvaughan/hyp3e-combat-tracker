@@ -131,6 +131,27 @@ function DxInput({ value, onCommit }: { value: number | null; onCommit: (dx: num
   );
 }
 
+/** A line of free text on a declaration, saved on blur or Enter. */
+function NoteInput(props: { value: string; placeholder: string; onCommit: (text: string) => void }) {
+  return (
+    <input
+      // Remount when the stored text changes so the field shows it.
+      key={props.value}
+      className="note-input"
+      defaultValue={props.value}
+      maxLength={60}
+      placeholder={props.placeholder}
+      onBlur={(event) => {
+        const text = event.target.value.trim();
+        if (text !== props.value) props.onCommit(text);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+      }}
+    />
+  );
+}
+
 /** How long "Clear all?" ignores clicks, so a double-click cannot confirm it. */
 const CONFIRM_ARM_MS = 500;
 /** How long "Clear all?" stays up before reverting to the trash can. */
@@ -212,11 +233,11 @@ export function App() {
     const group = selection.includes(combatant.id)
       ? visible.filter((c) => c.side === combatant.side && selection.includes(c.id))
       : [combatant];
-    // A typed note only goes to group members whose declaration takes one.
-    const writingNote = Boolean(declaration.note);
-    const ids = group
-      .filter((c) => !writingNote || c === combatant || takesNote(c.action, c.delay))
-      .map((c) => c.id);
+    // Typed text only goes to group members whose declaration takes it.
+    const fits = (c: Combatant) =>
+      c === combatant ||
+      ((!declaration.note || takesNote(c.action)) && (!declaration.condition || c.delay));
+    const ids = group.filter(fits).map((c) => c.id);
     if (isGM) patchCombatants(ids, declaration);
     else requestDeclaration(ids, declaration);
   };
@@ -225,8 +246,8 @@ export function App() {
     const next = combatant.action === action ? null : action;
     const declaration: Declaration = { action: next };
     // The note describes the old action, so it goes when the action changes,
-    // unless it is still the same spell or it states what a delay waits for.
-    const keepNote = combatant.delay || (isMagic(combatant.action) && isMagic(next));
+    // unless it is still the same spell.
+    const keepNote = isMagic(combatant.action) && isMagic(next);
     if (!keepNote) declaration.note = "";
     if (combatant.lastStrike && !allowsLastStrike(next)) declaration.lastStrike = false;
     declare(combatant, declaration);
@@ -237,25 +258,12 @@ export function App() {
     const delay = !combatant.delay;
     // Holding an action and striking last are different ways to act late;
     // a combatant does one or the other.
-    const declaration: Declaration = delay ? { delay, lastStrike: false } : { delay };
-    if (!takesNote(combatant.action, delay)) declaration.note = "";
-    declare(combatant, declaration);
+    declare(combatant, delay ? { delay, lastStrike: false } : { delay, condition: "" });
   };
 
   const toggleLastStrike = (combatant: Combatant) => {
     if (combatant.lastStrike) return declare(combatant, { lastStrike: false });
-    const declaration: Declaration = { lastStrike: true, delay: false };
-    // Without the delay there is no condition left for the note to state.
-    if (combatant.delay && !takesNote(combatant.action, false)) declaration.note = "";
-    declare(combatant, declaration);
-  };
-
-  const notePlaceholder = (combatant: Combatant) => {
-    if (combatant.delay) {
-      return isMagic(combatant.action) ? "Spell, and what it waits for" : "Holding until…";
-    }
-    if (isMagic(combatant.action)) return "Spell being cast";
-    return "Action being taken";
+    declare(combatant, { lastStrike: true, delay: false, condition: "" });
   };
 
   const timingLabel = (combatant: Combatant) => {
@@ -290,6 +298,11 @@ export function App() {
           {combatant.imageUrl ? <img src={combatant.imageUrl} alt="" /> : <span className="no-img" />}
           <span className="name">{combatant.name}</span>
           {combatant.note && <span className="note">{combatant.note}</span>}
+          {combatant.condition && (
+            <span className="note" title="Holding until this happens">
+              <Hourglass size={10} /> {combatant.condition}
+            </span>
+          )}
         </button>
         {!showPicker && canSee(combatant.side) && (
           <button
@@ -369,21 +382,18 @@ export function App() {
                 <ArrowDownToLine size={16} />
               </button>
             )}
-            {takesNote(combatant.action, combatant.delay) && (
-              <input
-                // Remount when the stored note changes so the field shows it.
-                key={combatant.note}
-                className="note-input"
-                defaultValue={combatant.note}
-                maxLength={60}
-                placeholder={notePlaceholder(combatant)}
-                onBlur={(event) => {
-                  const note = event.target.value.trim();
-                  if (note !== combatant.note) declare(combatant, { note });
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") event.currentTarget.blur();
-                }}
+            {takesNote(combatant.action) && (
+              <NoteInput
+                value={combatant.note}
+                placeholder={isMagic(combatant.action) ? "Spell being cast" : "Action being taken"}
+                onCommit={(note) => declare(combatant, { note })}
+              />
+            )}
+            {combatant.delay && (
+              <NoteInput
+                value={combatant.condition}
+                placeholder="Holding until…"
+                onCommit={(condition) => declare(combatant, { condition })}
               />
             )}
           </div>

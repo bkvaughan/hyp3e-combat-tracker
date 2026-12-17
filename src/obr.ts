@@ -61,10 +61,12 @@ export const EMPTY_STATE: CombatState = {
 
 type CombatantData = Pick<
   Combatant,
-  "side" | "action" | "delay" | "acted" | "lastStrike" | "dx" | "note"
+  "side" | "action" | "delay" | "acted" | "lastStrike" | "dx" | "note" | "condition"
 >;
 /** What a player states for a combatant each round. */
-export type Declaration = Partial<Pick<Combatant, "action" | "delay" | "lastStrike" | "note">>;
+export type Declaration = Partial<
+  Pick<Combatant, "action" | "delay" | "lastStrike" | "note" | "condition">
+>;
 /** Everything that is made afresh each round, as it stands before declaring. */
 export const NO_DECLARATION = {
   action: null,
@@ -72,6 +74,7 @@ export const NO_DECLARATION = {
   acted: false,
   lastStrike: false,
   note: "",
+  condition: "",
 } satisfies Partial<CombatantData>;
 /** Changes only the referee makes: dexterity, and calling on a delayer. */
 type RefereePatch = Partial<Pick<Combatant, "dx" | "acted">>;
@@ -87,6 +90,7 @@ function readCombatantData(item: Item): CombatantData | null {
     lastStrike: data.lastStrike === true,
     dx: typeof data.dx === "number" ? data.dx : null,
     note: typeof data.note === "string" ? data.note : "",
+    condition: typeof data.condition === "string" ? data.condition : "",
   };
 }
 
@@ -225,6 +229,9 @@ function sanitizeDeclaration(raw: unknown): Declaration {
   if (typeof input.delay === "boolean") clean.delay = input.delay;
   if (typeof input.lastStrike === "boolean") clean.lastStrike = input.lastStrike;
   if (typeof input.note === "string") clean.note = input.note.slice(0, NOTE_MAX_LENGTH);
+  if (typeof input.condition === "string") {
+    clean.condition = input.condition.slice(0, NOTE_MAX_LENGTH);
+  }
   return clean;
 }
 

@@ -17,6 +17,7 @@ function c(
     lastStrike: false,
     dx: null,
     note: "",
+    condition: "",
     visible: true,
     ...extra,
   };

@@ -29,8 +29,10 @@ export interface Combatant {
   lastStrike: boolean;
   /** Dexterity, used to break ties. Optional. */
   dx: number | null;
-  /** Free text for the declaration: the spell, the "other" action, the delay. */
+  /** Free text for the action: the spell being cast, or what "other" is. */
   note: string;
+  /** Free text for a delay: what the combatant is waiting for. */
+  condition: string;
   imageUrl?: string;
   visible: boolean;
 }
@@ -42,12 +44,9 @@ export function isMagic(action: ActionKey | null): boolean {
   return action === "magic" || action === "moveMagic";
 }
 
-/**
- * Declarations that need a few words to be clear: which spell, what the
- * "other" action is, or what a delay or last strike is waiting for.
- */
-export function takesNote(action: ActionKey | null, delay: boolean): boolean {
-  return isMagic(action) || action === "other" || delay;
+/** Actions that need a few words to be clear: which spell, or what "other" is. */
+export function takesNote(action: ActionKey | null): boolean {
+  return isMagic(action) || action === "other";
 }
 
 /**
