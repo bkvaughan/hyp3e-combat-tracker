@@ -267,12 +267,16 @@ interface RingPlacement {
   center: { x: number; y: number };
   /** The token's larger dimension. */
   extent: number;
+  /** The token's own layer and stacking position. */
+  layer: Item["layer"];
+  zIndex: number;
 }
 
 /** Settings every ring shares, whichever way it is drawn. */
 const RING_NAME = "Turn marker";
 
-function buildAnimatedRing({ tokenId, visible, center, extent }: RingPlacement): Item {
+function buildAnimatedRing(placement: RingPlacement): Item {
+  const { tokenId, visible, center, extent } = placement;
   const size = extent * MARKER_SCALE;
   return (
     buildEffect()
@@ -289,7 +293,11 @@ function buildAnimatedRing({ tokenId, visible, center, extent }: RingPlacement):
       .attachedTo(tokenId)
       // A duplicated token should not come with its own ring.
       .disableAttachmentBehavior(["COPY"])
-      .layer("ATTACHMENT")
+      // Just beneath the token on its own layer, so the ring never covers
+      // the token's name label.
+      .layer(placement.layer)
+      .zIndex(placement.zIndex - 1)
+      .disableAutoZIndex(true)
       .locked(true)
       .disableHit(true)
       .visible(visible)
@@ -300,7 +308,8 @@ function buildAnimatedRing({ tokenId, visible, center, extent }: RingPlacement):
 }
 
 /** A plain circle, for when Owlbear will not take the animated effect. */
-function buildPlainRing({ tokenId, visible, center, extent }: RingPlacement): Item {
+function buildPlainRing(placement: RingPlacement): Item {
+  const { tokenId, visible, center, extent } = placement;
   const diameter = extent * 1.15;
   return buildShape()
     .shapeType("CIRCLE")
@@ -313,7 +322,9 @@ function buildPlainRing({ tokenId, visible, center, extent }: RingPlacement): It
     .strokeWidth(diameter * 0.05)
     .attachedTo(tokenId)
     .disableAttachmentBehavior(["COPY"])
-    .layer("ATTACHMENT")
+    .layer(placement.layer)
+    .zIndex(placement.zIndex - 1)
+    .disableAutoZIndex(true)
     .locked(true)
     .disableHit(true)
     .visible(visible)
@@ -362,6 +373,8 @@ async function syncTurnMarker() {
     visible: token.visible,
     center: bounds.center,
     extent: Math.max(bounds.width, bounds.height),
+    layer: token.layer,
+    zIndex: token.zIndex,
   };
   if (markerProblem === null) {
     try {

@@ -25,7 +25,7 @@ half4 main(float2 coord) {
   float beat = fract(time * 0.5);
   float pulse = 0.5 + 0.5 * cos(beat * 6.2832);
 
-  float thickness = 0.04 + 0.015 * pulse;
+  float thickness = 0.018 + 0.008 * pulse;
   float line = 1.0 - smoothstep(thickness - pixel, thickness + pixel, abs(d));
 
   float halo = exp(-d * d / 0.012) * (0.25 + 0.55 * pulse);
