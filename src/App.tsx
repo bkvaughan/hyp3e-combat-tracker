@@ -44,6 +44,7 @@ import {
   sortSide,
   step,
   surprisedSide,
+  takesNote,
   turnOrder,
 } from "./order";
 
@@ -188,16 +189,34 @@ export function App() {
     const group = selection.includes(combatant.id)
       ? visible.filter((c) => c.side === combatant.side && selection.includes(c.id))
       : [combatant];
-    const ids = group.map((c) => c.id);
+    // A typed note only goes to group members whose declaration takes one.
+    const writingNote = Boolean(declaration.note);
+    const ids = group
+      .filter((c) => !writingNote || c === combatant || takesNote(c.action, c.late))
+      .map((c) => c.id);
     if (isGM) patchCombatants(ids, declaration);
     else requestDeclaration(ids, declaration);
   };
 
   const declareAction = (combatant: Combatant, action: ActionKey) => {
     const next = combatant.action === action ? null : action;
-    // A spell note only makes sense while the declared action is magic.
-    declare(combatant, isMagic(next) ? { action: next } : { action: next, note: "" });
+    // The note describes the old action, so it goes when the action changes,
+    // unless it is still the same spell or it explains a delay.
+    const keepNote = combatant.late || (isMagic(combatant.action) && isMagic(next));
+    declare(combatant, keepNote ? { action: next } : { action: next, note: "" });
     setPickerOpenId(null);
+  };
+
+  const toggleLate = (combatant: Combatant) => {
+    const late = !combatant.late;
+    const keepNote = takesNote(combatant.action, late);
+    declare(combatant, keepNote ? { late } : { late, note: "" });
+  };
+
+  const notePlaceholder = (combatant: Combatant) => {
+    if (isMagic(combatant.action)) return "Spell being cast";
+    if (combatant.action === "other") return "Action being taken";
+    return "Delay or last strike";
   };
 
   if (!sceneReady) {
@@ -272,19 +291,19 @@ export function App() {
             ))}
             <button
               className={combatant.late ? "chosen late-toggle" : "late-toggle"}
-              onClick={() => declare(combatant, { late: !combatant.late })}
+              onClick={() => toggleLate(combatant)}
               title="Act at end of round (delay or last strike)"
             >
               <Hourglass size={16} />
             </button>
-            {isMagic(combatant.action) && (
+            {takesNote(combatant.action, combatant.late) && (
               <input
                 // Remount when the stored note changes so the field shows it.
                 key={combatant.note}
                 className="note-input"
                 defaultValue={combatant.note}
                 maxLength={60}
-                placeholder="Spell being cast"
+                placeholder={notePlaceholder(combatant)}
                 onBlur={(event) => {
                   const note = event.target.value.trim();
                   if (note !== combatant.note) declare(combatant, { note });

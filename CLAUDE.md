@@ -32,6 +32,7 @@ unless asked.
 - Within a side: melee, missile, magic, move, move+melee, move+missile, move+magic, other; undeclared last. DX (optional) orders combatants taking the same action.
 - Higher d6 acts first. On a tie everyone goes in DX order regardless of sequence; combatants without DX follow, phase by phase.
 - `late` (delay / last strike) acts at the end of the round, that subset in initiative order.
+- `note` is offered for magic (the spell), "other" (what the action is) and `late` (what the delay waits for); one shared field per combatant (`takesNote`).
 - Surprise is a round-1 toggle per side: the surprised side is skipped; mutual surprise cancels.
 - Action, late, note, initiative and surprise reset every round; side and DX persist.
 - Display: until the GM presses Start (`activeId` set), each side lists by name and does not reorder as actions are declared; after that rows sort into acting order.

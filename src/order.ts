@@ -22,7 +22,7 @@ export interface Combatant {
   late: boolean;
   /** Dexterity, used to break ties. Optional. */
   dx: number | null;
-  /** Free text for the declaration, e.g. the spell being cast. */
+  /** Free text for the declaration: the spell, the "other" action, the delay. */
   note: string;
   imageUrl?: string;
   visible: boolean;
@@ -33,6 +33,14 @@ export type Surprise = Record<Side, boolean>;
 
 export function isMagic(action: ActionKey | null): boolean {
   return action === "magic" || action === "moveMagic";
+}
+
+/**
+ * Declarations that need a few words to be clear: which spell, what the
+ * "other" action is, or what a delay or last strike is waiting for.
+ */
+export function takesNote(action: ActionKey | null, late: boolean): boolean {
+  return isMagic(action) || action === "other" || late;
 }
 
 /** Undeclared combatants sort after every declared action. */
