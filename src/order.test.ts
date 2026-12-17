@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Combatant, rosterSide, sideOrder, sortSide, step, successor, surprisedSide, turnOrder } from "./order";
+import { Combatant, allowsLastStrike, isWaiting, rosterSide, sideOrder, sortSide, step, successor, surprisedSide, turnOrder } from "./order";
 
 function c(
   id: string,
@@ -7,7 +7,19 @@ function c(
   action: Combatant["action"],
   extra: Partial<Combatant> = {},
 ): Combatant {
-  return { id, name: id, side, action, late: false, dx: null, note: "", visible: true, ...extra };
+  return {
+    id,
+    name: id,
+    side,
+    action,
+    delay: false,
+    acted: false,
+    lastStrike: false,
+    dx: null,
+    note: "",
+    visible: true,
+    ...extra,
+  };
 }
 
 const fighter = c("fighter", "A", "moveMelee");
@@ -41,24 +53,55 @@ describe("turnOrder", () => {
 });
 
 describe("delay and last strike", () => {
-  const lateFighter = c("fighter", "A", "moveMelee", { late: true });
-  const lateOrc = c("orc", "B", "melee", { late: true });
+  const chargingFighter = c("fighter", "A", "moveMelee", { lastStrike: true });
+  const chargingOrc = c("orc", "B", "moveMelee", { lastStrike: true });
   const goblin = c("goblin", "B", "missile");
+  const waitingMage = c("mage", "A", "magic", { delay: true });
+  const waitingShaman = c("shaman", "B", "magic", { delay: true });
 
-  it("moves late combatants to the end of the round, in initiative order", () => {
-    const order = turnOrder([lateFighter, archer, lateOrc, goblin], { A: 2, B: 5 });
+  it("puts last strikers at the end of the round, in initiative order", () => {
+    const order = turnOrder([chargingFighter, archer, chargingOrc, goblin], { A: 2, B: 5 });
     expect(ids(order)).toEqual(["goblin", "archer", "orc", "fighter"]);
   });
 
-  it("shows late combatants at the bottom of their own side", () => {
-    expect(ids(sortSide([lateFighter, archer, mage], "A"))).toEqual(["archer", "mage", "fighter"]);
+  it("brings up delayers nobody called on after the normal order, before last strikers", () => {
+    const order = turnOrder(
+      [chargingFighter, waitingMage, archer, waitingShaman, goblin],
+      { A: 5, B: 2 },
+    );
+    expect(ids(order)).toEqual(["archer", "goblin", "mage", "shaman", "fighter"]);
+  });
+
+  it("drops a delayer from the order once they have been called on", () => {
+    const calledOn = { ...waitingMage, acted: true };
+    expect(ids(turnOrder([calledOn, archer, goblin], { A: 5, B: 2 }))).toEqual(["archer", "goblin"]);
+    expect(isWaiting(waitingMage)).toBe(true);
+    expect(isWaiting(calledOn)).toBe(false);
+  });
+
+  it("treats a combatant marked both ways as delaying", () => {
+    const both = c("both", "A", "moveMelee", { delay: true, lastStrike: true });
+    expect(ids(turnOrder([both, chargingFighter], { A: 5, B: 2 }))).toEqual(["both", "fighter"]);
+  });
+
+  it("shows delayers below the normal order and last strikers at the bottom", () => {
+    expect(ids(sortSide([chargingFighter, waitingMage, archer], "A"))).toEqual([
+      "archer", "mage", "fighter",
+    ]);
+  });
+
+  it("offers last strike only for moving attacks", () => {
+    expect(allowsLastStrike("moveMelee")).toBe(true);
+    expect(allowsLastStrike("moveMissile")).toBe(true);
+    expect(allowsLastStrike("melee")).toBe(false);
+    expect(allowsLastStrike("moveMagic")).toBe(false);
   });
 });
 
 describe("rosterSide", () => {
   it("lists a side by name whatever has been declared", () => {
-    const late = c("archer", "A", "missile", { late: true, dx: 3 });
-    expect(ids(rosterSide([mage, fighter, late, orc, undecided], "A"))).toEqual([
+    const waiting = c("archer", "A", "missile", { delay: true, dx: 3 });
+    expect(ids(rosterSide([mage, fighter, waiting, orc, undecided], "A"))).toEqual([
       "archer", "fighter", "mage", "undecided",
     ]);
   });

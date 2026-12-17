@@ -18,8 +18,15 @@ export interface Combatant {
   name: string;
   side: Side;
   action: ActionKey | null;
-  /** Delay or last strike: acts at the end of the round. */
-  late: boolean;
+  /**
+   * Holding the action for a stated condition. The combatant is taken out of
+   * the normal order and acts when the referee says the condition is met.
+   */
+  delay: boolean;
+  /** A delaying combatant who has been called on and taken the held action. */
+  acted: boolean;
+  /** Optional rule: move further and attack last, whatever the initiative. */
+  lastStrike: boolean;
   /** Dexterity, used to break ties. Optional. */
   dx: number | null;
   /** Free text for the declaration: the spell, the "other" action, the delay. */
@@ -39,8 +46,32 @@ export function isMagic(action: ActionKey | null): boolean {
  * Declarations that need a few words to be clear: which spell, what the
  * "other" action is, or what a delay or last strike is waiting for.
  */
-export function takesNote(action: ActionKey | null, late: boolean): boolean {
-  return isMagic(action) || action === "other" || late;
+export function takesNote(action: ActionKey | null, delay: boolean): boolean {
+  return isMagic(action) || action === "other" || delay;
+}
+
+/**
+ * Last strike trades initiative for a longer move, so it only goes with moving
+ * attacks. The rules open it to any melee combatant; with missiles it is for
+ * fighters, which the tracker leaves to the table.
+ */
+export function allowsLastStrike(action: ActionKey | null): boolean {
+  return action === "moveMelee" || action === "moveMissile";
+}
+
+/** Waiting on a condition, and not yet called on. */
+export function isWaiting(c: Combatant): boolean {
+  return c.delay && !c.acted;
+}
+
+/** A delay takes precedence if both are somehow set. */
+function strikesLast(c: Combatant): boolean {
+  return c.lastStrike && !c.delay;
+}
+
+/** 0: acts in the normal order. 1: delaying. 2: last strike. */
+function timingRank(c: Combatant): number {
+  return c.delay ? 1 : c.lastStrike ? 2 : 0;
 }
 
 /** Undeclared combatants sort after every declared action. */
@@ -89,7 +120,7 @@ export function sortSide(combatants: Combatant[], side: Side, tie = false): Comb
   const compare = comparator(tie);
   return combatants
     .filter((c) => c.side === side)
-    .sort((a, b) => Number(a.late) - Number(b.late) || compare(a, b));
+    .sort((a, b) => timingRank(a) - timingRank(b) || compare(a, b));
 }
 
 /** Which side acts first. Until both sides have rolled, keep a fixed order. */
@@ -127,8 +158,9 @@ export function turnOrder(
         );
 
   return [
-    ...inInitiativeOrder(acting.filter((c) => !c.late)),
-    ...inInitiativeOrder(acting.filter((c) => c.late)),
+    ...inInitiativeOrder(acting.filter((c) => !c.delay && !c.lastStrike)),
+    ...inInitiativeOrder(acting.filter(isWaiting)),
+    ...inInitiativeOrder(acting.filter(strikesLast)),
   ];
 }
 

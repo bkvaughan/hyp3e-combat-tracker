@@ -1,7 +1,9 @@
 import OBR from "@owlbear-rodeo/sdk";
 import {
+  ArrowDownToLine,
   ArrowLeftRight,
   BowArrow,
+  Check,
   ChevronLeft,
   ChevronRight,
   Dices,
@@ -15,6 +17,7 @@ import {
   Sword,
   Trash2,
   X,
+  Zap,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -39,7 +42,9 @@ import {
   ActionKey,
   Combatant,
   Side,
+  allowsLastStrike,
   isMagic,
+  isWaiting,
   rosterSide,
   sideOrder,
   sortSide,
@@ -162,6 +167,8 @@ export function App() {
   const activeIndex = state.activeId ? order.indexOf(state.activeId) : -1;
   /** The referee has pressed Start: the order is set and initiative is locked. */
   const started = state.activeId !== null;
+  /** A delayer has cut in: they act outside the order, then play resumes. */
+  const interrupted = started && activeIndex === -1 && state.resumeId !== null;
 
   const update = (patch: Partial<CombatState>) => writeState({ ...state, ...patch });
 
@@ -172,11 +179,22 @@ export function App() {
   };
 
   const stepBy = (direction: 1 | -1) => {
+    // Whichever way the referee steps, the turn goes back to whoever the
+    // delayer interrupted.
+    if (interrupted) return update({ activeId: state.resumeId, resumeId: null });
     const next = step(order, state.activeId, direction);
     if (next === "end") return startNewRound();
     // The ring marks the active token. Selecting it too would pop up Owlbear's
     // token controls on every step.
-    return update({ activeId: next });
+    return update({ activeId: next, resumeId: null });
+  };
+
+  /** The delayer's condition has been met: they act now, whoever's turn it is. */
+  const actNow = async (combatant: Combatant) => {
+    // Marked first, so they are already out of the waiting order when the
+    // background page sees them become active.
+    await patchCombatants([combatant.id], { acted: true });
+    await update({ activeId: combatant.id, resumeId: state.resumeId ?? state.activeId });
   };
 
   const endCombat = async () => {
@@ -197,7 +215,7 @@ export function App() {
     // A typed note only goes to group members whose declaration takes one.
     const writingNote = Boolean(declaration.note);
     const ids = group
-      .filter((c) => !writingNote || c === combatant || takesNote(c.action, c.late))
+      .filter((c) => !writingNote || c === combatant || takesNote(c.action, c.delay))
       .map((c) => c.id);
     if (isGM) patchCombatants(ids, declaration);
     else requestDeclaration(ids, declaration);
@@ -205,23 +223,44 @@ export function App() {
 
   const declareAction = (combatant: Combatant, action: ActionKey) => {
     const next = combatant.action === action ? null : action;
+    const declaration: Declaration = { action: next };
     // The note describes the old action, so it goes when the action changes,
-    // unless it is still the same spell or it explains a delay.
-    const keepNote = combatant.late || (isMagic(combatant.action) && isMagic(next));
-    declare(combatant, keepNote ? { action: next } : { action: next, note: "" });
+    // unless it is still the same spell or it states what a delay waits for.
+    const keepNote = combatant.delay || (isMagic(combatant.action) && isMagic(next));
+    if (!keepNote) declaration.note = "";
+    if (combatant.lastStrike && !allowsLastStrike(next)) declaration.lastStrike = false;
+    declare(combatant, declaration);
     setPickerOpenId(null);
   };
 
-  const toggleLate = (combatant: Combatant) => {
-    const late = !combatant.late;
-    const keepNote = takesNote(combatant.action, late);
-    declare(combatant, keepNote ? { late } : { late, note: "" });
+  const toggleDelay = (combatant: Combatant) => {
+    const delay = !combatant.delay;
+    // Holding an action and striking last are different ways to act late;
+    // a combatant does one or the other.
+    const declaration: Declaration = delay ? { delay, lastStrike: false } : { delay };
+    if (!takesNote(combatant.action, delay)) declaration.note = "";
+    declare(combatant, declaration);
+  };
+
+  const toggleLastStrike = (combatant: Combatant) => {
+    if (combatant.lastStrike) return declare(combatant, { lastStrike: false });
+    const declaration: Declaration = { lastStrike: true, delay: false };
+    // Without the delay there is no condition left for the note to state.
+    if (combatant.delay && !takesNote(combatant.action, false)) declaration.note = "";
+    declare(combatant, declaration);
   };
 
   const notePlaceholder = (combatant: Combatant) => {
+    if (combatant.delay) {
+      return isMagic(combatant.action) ? "Spell, and what it waits for" : "Holding until…";
+    }
     if (isMagic(combatant.action)) return "Spell being cast";
-    if (combatant.action === "other") return "Action being taken";
-    return "Delay or last strike";
+    return "Action being taken";
+  };
+
+  const timingLabel = (combatant: Combatant) => {
+    if (combatant.delay) return combatant.acted ? ", delayed (has acted)" : ", delaying";
+    return combatant.lastStrike ? ", last strike" : "";
   };
 
   if (!sceneReady) {
@@ -243,7 +282,8 @@ export function App() {
           combatant.id === state.activeId ? "active" : "",
           selection.includes(combatant.id) ? "selected" : "",
           combatant.visible ? "" : "hidden-token",
-          combatant.late ? "late" : "",
+          combatant.delay ? "delaying" : "",
+          combatant.delay && combatant.acted ? "done" : "",
         ].join(" ")}
       >
         <button className="who" onClick={() => selectOnMap(combatant.id)} title="Select on map">
@@ -258,13 +298,28 @@ export function App() {
             onClick={() => setPickerOpenId(combatant.id)}
             title={
               (combatant.action ? ACTION_INFO[combatant.action].label : "No action declared") +
-              (combatant.late ? ", at end of round" : "")
+              timingLabel(combatant)
             }
           >
             {combatant.action ? <ActionIcon action={combatant.action} /> : "–"}
-            {combatant.late && <Hourglass size={12} />}
+            {isWaiting(combatant) && <Hourglass size={12} />}
+            {combatant.delay && combatant.acted && <Check size={12} />}
+            {combatant.lastStrike && !combatant.delay && <ArrowDownToLine size={12} />}
           </button>
         )}
+        {isGM &&
+          started &&
+          isWaiting(combatant) &&
+          combatant.id !== state.activeId &&
+          combatant.side !== skippedSide && (
+            <button
+              className="act-now"
+              onClick={() => actNow(combatant)}
+              title="Act now: the condition they were waiting for has been met"
+            >
+              <Zap size={14} />
+            </button>
+          )}
         {isGM && (
           <span className="row-tools">
             <DxInput
@@ -295,13 +350,26 @@ export function App() {
               </button>
             ))}
             <button
-              className={combatant.late ? "chosen late-toggle" : "late-toggle"}
-              onClick={() => toggleLate(combatant)}
-              title="Act at end of round (delay or last strike)"
+              className={combatant.delay ? "chosen timing-toggle" : "timing-toggle"}
+              onClick={() => toggleDelay(combatant)}
+              title="Delay: hold this action until a stated condition is met"
             >
               <Hourglass size={16} />
             </button>
-            {takesNote(combatant.action, combatant.late) && (
+            {allowsLastStrike(combatant.action) && (
+              <button
+                className={combatant.lastStrike ? "chosen" : ""}
+                onClick={() => toggleLastStrike(combatant)}
+                title={
+                  combatant.action === "moveMissile"
+                    ? "Last strike: full move, then one shot at the end of the round (fighters only)"
+                    : "Last strike: full move and attack, or double move and charge, at the end of the round"
+                }
+              >
+                <ArrowDownToLine size={16} />
+              </button>
+            )}
+            {takesNote(combatant.action, combatant.delay) && (
               <input
                 // Remount when the stored note changes so the field shows it.
                 key={combatant.note}
@@ -395,10 +463,11 @@ export function App() {
   };
 
   const atEnd = activeIndex !== -1 && activeIndex === order.length - 1;
+  const stepLabel = !started ? "Start" : interrupted ? "Resume" : atEnd ? "End round" : "Next";
   // The order is not known until both sides have rolled. A surprise round is
   // the exception: only one side acts, so there is nothing to roll for.
   const canStart = bothRolled || skippedSide !== null;
-  const startBlocked = activeIndex === -1 && !canStart;
+  const startBlocked = !started && !canStart;
 
   return (
     <div ref={rootRef} className="app">
@@ -435,7 +504,7 @@ export function App() {
       <div className="sides">{sides.map(renderSide)}</div>
       {isGM && (
         <div className="controls">
-          <button onClick={() => stepBy(-1)} disabled={activeIndex <= -1} title="Previous combatant">
+          <button onClick={() => stepBy(-1)} disabled={!started} title="Previous combatant">
             <ChevronLeft size={16} />
           </button>
           <button
@@ -444,7 +513,7 @@ export function App() {
             disabled={order.length === 0 || startBlocked}
             title={startBlocked ? "Roll initiative for both sides first" : undefined}
           >
-            {activeIndex === -1 ? "Start" : atEnd ? "End round" : "Next"} <ChevronRight size={16} />
+            {stepLabel} <ChevronRight size={16} />
           </button>
           <span className="spacer" />
           <button onClick={startNewRound} title="New round: clear declarations and initiative">

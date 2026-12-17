@@ -24,18 +24,19 @@ unless asked.
 - `public/manifest.json` — extension manifest
 
 ## Data model
-- Token metadata `com.hyp3e-combat-tracker/combatant`: `{ side: "A" | "B", action, late, dx, note }`
-- Scene metadata `com.hyp3e-combat-tracker/state`: `{ round, init: { A, B }, surprise: { A, B }, activeId }`
+- Token metadata `com.hyp3e-combat-tracker/combatant`: `{ side: "A" | "B", action, delay, acted, lastStrike, dx, note }`
+- Scene metadata `com.hyp3e-combat-tracker/state`: `{ round, init: { A, B }, surprise: { A, B }, activeId, resumeId }`
 - Turn marker: an animated ring (a STANDALONE `Effect` running the SKSL shader in `src/marker.ts`) attached to the active token, tagged `com.hyp3e-combat-tracker/turn-marker`. Owlbear rejects effects in `OBR.scene.items` (shared), so it is a local item (`OBR.scene.local`) that every client's background page draws for itself from the shared `activeId`.
 - If the active combatant leaves the order (removed, token deleted, side surprised), the GM's background page (`watchActiveCombatant`) passes `activeId` to whoever was due next. When resetting state and removing combatants together, write state first so this watcher does not write over the reset.
 
 ## Rules encoded
 - Within a side: melee, missile, magic, move, move+melee, move+missile, move+magic, other; undeclared last. DX (optional) orders combatants taking the same action.
 - Higher d6 acts first. On a tie everyone goes in DX order regardless of sequence; combatants without DX follow, phase by phase.
-- `late` (delay / last strike) acts at the end of the round, that subset in initiative order.
-- `note` is offered for magic (the spell), "other" (what the action is) and `late` (what the delay waits for); one shared field per combatant (`takesNote`).
+- `delay` is declared with a stated condition (the note). Delayers are held out of the normal order; the GM calls on one with "act now" at any point, which sets `acted`, makes them active and stores the interrupted combatant in `resumeId` so the next step returns there. Delayers never called on come up after the normal order, in initiative order.
+- `lastStrike` (optional rule) is declared with move+melee or move+missile and acts after everyone else, delayers included, that subset in initiative order. The rules limit the missile form to fighters; the tracker does not check. A combatant is either delaying or striking last, not both.
+- `note` is offered for magic (the spell), "other" (what the action is) and `delay` (what it waits for); one shared field per combatant (`takesNote`).
 - Surprise is a round-1 toggle per side: the surprised side is skipped; mutual surprise cancels.
-- Action, late, note, initiative and surprise reset every round; side and DX persist.
+- Action, delay, acted, lastStrike, note, initiative and surprise reset every round; side and DX persist.
 - Display: until the GM presses Start (`activeId` set; Start needs both rolls, or a surprised side), each side lists by name and does not reorder as actions are declared; after that rows sort into acting order and the initiative inputs and dice are locked.
 
 ## Players

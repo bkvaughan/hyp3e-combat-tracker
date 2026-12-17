@@ -44,6 +44,11 @@ export interface CombatState {
   init: Initiative;
   surprise: Surprise;
   activeId: string | null;
+  /**
+   * Set while a delaying combatant has cut in: whoever was interrupted, and
+   * so who the turn goes back to afterwards.
+   */
+  resumeId: string | null;
 }
 
 export const EMPTY_STATE: CombatState = {
@@ -51,12 +56,25 @@ export const EMPTY_STATE: CombatState = {
   init: { A: null, B: null },
   surprise: { A: false, B: false },
   activeId: null,
+  resumeId: null,
 };
 
-type CombatantData = Pick<Combatant, "side" | "action" | "late" | "dx" | "note">;
-/** The part of a declaration that is made afresh each round. */
-export type Declaration = Partial<Pick<Combatant, "action" | "late" | "note">>;
-export const NO_DECLARATION: Declaration = { action: null, late: false, note: "" };
+type CombatantData = Pick<
+  Combatant,
+  "side" | "action" | "delay" | "acted" | "lastStrike" | "dx" | "note"
+>;
+/** What a player states for a combatant each round. */
+export type Declaration = Partial<Pick<Combatant, "action" | "delay" | "lastStrike" | "note">>;
+/** Everything that is made afresh each round, as it stands before declaring. */
+export const NO_DECLARATION = {
+  action: null,
+  delay: false,
+  acted: false,
+  lastStrike: false,
+  note: "",
+} satisfies Partial<CombatantData>;
+/** Changes only the referee makes: dexterity, and calling on a delayer. */
+type RefereePatch = Partial<Pick<Combatant, "dx" | "acted">>;
 
 function readCombatantData(item: Item): CombatantData | null {
   const data = item.metadata[COMBATANT_KEY] as Partial<CombatantData> | undefined;
@@ -64,7 +82,9 @@ function readCombatantData(item: Item): CombatantData | null {
   return {
     side: data.side,
     action: ACTIONS.includes(data.action as ActionKey) ? data.action! : null,
-    late: data.late === true,
+    delay: data.delay === true,
+    acted: data.acted === true,
+    lastStrike: data.lastStrike === true,
     dx: typeof data.dx === "number" ? data.dx : null,
     note: typeof data.note === "string" ? data.note : "",
   };
@@ -92,6 +112,7 @@ function readState(metadata: Metadata): CombatState {
     init: { A: die(raw.init?.A), B: die(raw.init?.B) },
     surprise: { A: raw.surprise?.A === true, B: raw.surprise?.B === true },
     activeId: typeof raw.activeId === "string" ? raw.activeId : null,
+    resumeId: typeof raw.resumeId === "string" ? raw.resumeId : null,
   };
 }
 
@@ -105,10 +126,8 @@ export function setSide(ids: string[], side: Side) {
     for (const item of items) {
       const existing = readCombatantData(item);
       item.metadata[COMBATANT_KEY] = {
-        action: null,
-        late: false,
+        ...NO_DECLARATION,
         dx: null,
-        note: "",
         ...existing,
         side,
       };
@@ -117,7 +136,7 @@ export function setSide(ids: string[], side: Side) {
 }
 
 /** Writes to tokens directly. Only the GM is guaranteed permission to do this. */
-export function patchCombatants(ids: string[], patch: Declaration | { dx: number | null }) {
+export function patchCombatants(ids: string[], patch: Declaration | RefereePatch) {
   return OBR.scene.items.updateItems(ids, (items) => {
     for (const item of items) {
       const existing = readCombatantData(item);
@@ -203,7 +222,8 @@ function sanitizeDeclaration(raw: unknown): Declaration {
   if (input.action === null || ACTIONS.includes(input.action as ActionKey)) {
     clean.action = input.action as ActionKey | null;
   }
-  if (typeof input.late === "boolean") clean.late = input.late;
+  if (typeof input.delay === "boolean") clean.delay = input.delay;
+  if (typeof input.lastStrike === "boolean") clean.lastStrike = input.lastStrike;
   if (typeof input.note === "string") clean.note = input.note.slice(0, NOTE_MAX_LENGTH);
   return clean;
 }
@@ -431,10 +451,25 @@ export function watchActiveCombatant() {
     const order = turnOrder(combatants, state.init, state.surprise).map((c) => c.id);
     const before = previousOrder;
     previousOrder = order;
+    let next = state;
     const { activeId } = state;
-    if (activeId && !order.includes(activeId) && before.includes(activeId)) {
-      await writeState({ ...state, activeId: successor(before, activeId, order) });
+    if (activeId && !order.includes(activeId)) {
+      // A delayer who has cut in is rightly outside the order while they act.
+      const cutIn = combatants.some((c) => c.id === activeId && c.delay && c.acted);
+      if (!cutIn && state.resumeId) {
+        next = { ...next, activeId: state.resumeId, resumeId: null };
+      } else if (!cutIn && before.includes(activeId)) {
+        next = { ...next, activeId: successor(before, activeId, order) };
+      }
     }
+    // The interrupted combatant can leave too; go back to whoever follows.
+    if (next.resumeId && !order.includes(next.resumeId)) {
+      const follows = before.includes(next.resumeId)
+        ? successor(before, next.resumeId, order)
+        : null;
+      next = { ...next, resumeId: follows };
+    }
+    if (next !== state) await writeState(next);
   };
   const schedule = inSequence(check);
   OBR.scene.items.onChange(schedule);
