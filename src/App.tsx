@@ -30,6 +30,7 @@ import {
   rollD6,
   selectOnMap,
   setSide,
+  useBackgroundStatus,
   useCombat,
   writeState,
 } from "./obr";
@@ -136,6 +137,7 @@ export function App() {
   /** When the end-combat confirmation was shown, or null while it is not. */
   const [confirmSince, setConfirmSince] = useState<number | null>(null);
   const rootRef = useAutoHeight();
+  const background = useBackgroundStatus();
 
   // Disarm on a timer, not on blur: Safari and Firefox on macOS do not focus
   // a clicked button, so blur would never fire there.
@@ -413,6 +415,15 @@ export function App() {
           </button>
         )}
       </div>
+      {isGM && background.state === "missing" && (
+        <p className="problem">
+          The tracker's background page is not answering, so the turn ring and player
+          declarations will not work. Reload Owlbear Rodeo; if this stays, tell the developer.
+        </p>
+      )}
+      {isGM && background.state === "running" && background.markerProblem && (
+        <p className="problem">{background.markerProblem}</p>
+      )}
       {tie && (
         <p className="tie">
           Tied roll: everyone acts in DX order; those without a DX follow, phase by phase.

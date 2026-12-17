@@ -25,6 +25,7 @@ body { margin: 0; }
 .spacer { flex: 1; }
 .notice, .empty { color: var(--muted); padding: 10px 12px; margin: 0; }
 .tie { margin: 0; padding: 4px 12px 6px; color: var(--muted); font-size: 12px; }
+.problem { margin: 0; padding: 6px 12px; color: #ff8a80; font-size: 12px; overflow-wrap: anywhere; }
 
 button {
   font: inherit; color: inherit; background: none; border: 0; border-radius: 6px;

@@ -1,4 +1,12 @@
-import OBR, { buildEffect, isEffect, isImage, Item, Metadata } from "@owlbear-rodeo/sdk";
+import OBR, {
+  buildEffect,
+  buildShape,
+  isEffect,
+  isImage,
+  isShape,
+  Item,
+  Metadata,
+} from "@owlbear-rodeo/sdk";
 import { useEffect, useState } from "react";
 import { MARKER_RADIUS, MARKER_RGB, MARKER_SCALE, MARKER_SKSL } from "./marker";
 import {
@@ -22,7 +30,11 @@ const MARKER_KEY = `${ID}/turn-marker`;
 /** Players ask the GM's client to record their declarations on this channel. */
 const DECLARE_CHANNEL = `${ID}/declare`;
 
+/** The background page tells the popover on the same client how it is doing. */
+const STATUS_CHANNEL = `${ID}/background-status`;
+
 const NOTE_MAX_LENGTH = 60;
+const MARKER_COLOR = "#ffd54f";
 
 export const SIDE_NAMES: Record<Side, string> = { A: "Party", B: "Foes" };
 /** Players may declare for anyone on this side, like the rulebook's "caller". */
@@ -211,14 +223,116 @@ export function listenForPlayerDeclarations() {
   });
 }
 
+/**
+ * Why the animated ring is not being drawn, or null when all is well. Kept so
+ * the popover can show it: the background page has no window of its own, and
+ * its errors would otherwise only reach the browser console.
+ */
+let markerProblem: string | null = null;
+
+function announceStatus() {
+  return OBR.broadcast.sendMessage(
+    STATUS_CHANNEL,
+    { type: "status", markerProblem },
+    { destination: "LOCAL" },
+  );
+}
+
+function setMarkerProblem(problem: string | null) {
+  if (problem === markerProblem) return;
+  markerProblem = problem;
+  announceStatus();
+}
+
+/** Background side of useBackgroundStatus. */
+export function answerStatusRequests() {
+  OBR.broadcast.onMessage(STATUS_CHANNEL, (event) => {
+    if ((event.data as { type?: string } | null)?.type === "ask") announceStatus();
+  });
+}
+
+function describe(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+}
+
+interface RingPlacement {
+  tokenId: string;
+  visible: boolean;
+  center: { x: number; y: number };
+  /** The token's larger dimension. */
+  extent: number;
+}
+
+/** Settings every ring shares, whichever way it is drawn. */
+const RING_NAME = "Turn marker";
+
+function buildAnimatedRing({ tokenId, visible, center, extent }: RingPlacement): Item {
+  const size = extent * MARKER_SCALE;
+  return (
+    buildEffect()
+      .effectType("STANDALONE")
+      .width(size)
+      .height(size)
+      // A standalone effect is positioned by its top-left corner.
+      .position({ x: center.x - size / 2, y: center.y - size / 2 })
+      .sksl(MARKER_SKSL)
+      .uniforms([
+        { name: "color", value: MARKER_RGB },
+        { name: "radius", value: MARKER_RADIUS },
+      ])
+      .attachedTo(tokenId)
+      // A duplicated token should not come with its own ring.
+      .disableAttachmentBehavior(["COPY"])
+      .layer("ATTACHMENT")
+      .locked(true)
+      .disableHit(true)
+      .visible(visible)
+      .name(RING_NAME)
+      .metadata({ [MARKER_KEY]: true })
+      .build()
+  );
+}
+
+/** A plain circle, for when Owlbear will not take the animated effect. */
+function buildPlainRing({ tokenId, visible, center, extent }: RingPlacement): Item {
+  const diameter = extent * 1.15;
+  return buildShape()
+    .shapeType("CIRCLE")
+    .width(diameter)
+    .height(diameter)
+    .position(center)
+    .fillOpacity(0)
+    .strokeColor(MARKER_COLOR)
+    .strokeOpacity(1)
+    .strokeWidth(diameter * 0.05)
+    .attachedTo(tokenId)
+    .disableAttachmentBehavior(["COPY"])
+    .layer("ATTACHMENT")
+    .locked(true)
+    .disableHit(true)
+    .visible(visible)
+    .name(RING_NAME)
+    .metadata({ [MARKER_KEY]: true })
+    .build();
+}
+
 /** Makes the ring on the map match the active combatant. */
 async function syncTurnMarker() {
   if (!(await OBR.scene.isReady()) || !(await isGM())) return;
   const { activeId } = readState(await OBR.scene.getMetadata());
   const markers = await OBR.scene.items.getItems((item) => item.metadata[MARKER_KEY] !== undefined);
-  // Only a ring running today's shader counts: ones drawn by older versions
-  // (plain shapes, earlier shaders) get replaced.
-  const isCurrentRing = (marker: Item) => isEffect(marker) && marker.sksl === MARKER_SKSL;
+  // Only a ring of today's kind counts: ones drawn by older versions (earlier
+  // shaders, or plain shapes while the effect works) get replaced.
+  const isCurrentRing = (marker: Item) =>
+    markerProblem === null
+      ? isEffect(marker) && marker.sksl === MARKER_SKSL
+      : isShape(marker);
   const current = activeId
     ? markers.find((marker) => marker.attachedTo === activeId && isCurrentRing(marker))
     : undefined;
@@ -229,29 +343,21 @@ async function syncTurnMarker() {
   const [token] = await OBR.scene.items.getItems([activeId]);
   if (!token) return;
   const bounds = await OBR.scene.items.getItemBounds([token.id]);
-  const size = Math.max(bounds.width, bounds.height) * MARKER_SCALE;
-  const marker = buildEffect()
-    .effectType("STANDALONE")
-    .width(size)
-    .height(size)
-    // A standalone effect is positioned by its top-left corner.
-    .position({ x: bounds.center.x - size / 2, y: bounds.center.y - size / 2 })
-    .sksl(MARKER_SKSL)
-    .uniforms([
-      { name: "color", value: MARKER_RGB },
-      { name: "radius", value: MARKER_RADIUS },
-    ])
-    .attachedTo(token.id)
-    // A duplicated token should not come with its own ring.
-    .disableAttachmentBehavior(["COPY"])
-    .layer("ATTACHMENT")
-    .locked(true)
-    .disableHit(true)
-    .visible(token.visible)
-    .name("Turn marker")
-    .metadata({ [MARKER_KEY]: true })
-    .build();
-  await OBR.scene.items.addItems([marker]);
+  const placement: RingPlacement = {
+    tokenId: token.id,
+    visible: token.visible,
+    center: bounds.center,
+    extent: Math.max(bounds.width, bounds.height),
+  };
+  if (markerProblem === null) {
+    try {
+      await OBR.scene.items.addItems([buildAnimatedRing(placement)]);
+      return;
+    } catch (error) {
+      setMarkerProblem(`Owlbear refused the animated ring: ${describe(error)}`);
+    }
+  }
+  await OBR.scene.items.addItems([buildPlainRing(placement)]);
 }
 
 /** Changes can arrive faster than a task finishes; run them one at a time. */
@@ -264,7 +370,14 @@ function inSequence(task: () => Promise<void>): () => void {
 
 /** Runs on the GM's client so there is one writer and every player sees the ring. */
 export function watchTurnMarker() {
-  const schedule = inSequence(syncTurnMarker);
+  const schedule = inSequence(async () => {
+    try {
+      await syncTurnMarker();
+    } catch (error) {
+      setMarkerProblem(`The turn ring could not be drawn: ${describe(error)}`);
+      throw error;
+    }
+  });
   OBR.scene.onMetadataChange(schedule);
   OBR.scene.onReadyChange(schedule);
   schedule();
@@ -302,6 +415,42 @@ export function watchActiveCombatant() {
   OBR.scene.onMetadataChange(schedule);
   OBR.scene.onReadyChange(schedule);
   schedule();
+}
+
+export type BackgroundStatus =
+  | { state: "checking" }
+  | { state: "missing" }
+  | { state: "running"; markerProblem: string | null };
+
+/**
+ * Whether this client's background page is alive, and any trouble it has
+ * reported. The turn ring and player declarations both depend on it.
+ */
+export function useBackgroundStatus(): BackgroundStatus {
+  const [status, setStatus] = useState<BackgroundStatus>({ state: "checking" });
+
+  useEffect(() => {
+    const stop = OBR.broadcast.onMessage(STATUS_CHANNEL, (event) => {
+      const data = event.data as { type?: string; markerProblem?: unknown } | null;
+      if (data?.type !== "status") return;
+      setStatus({
+        state: "running",
+        markerProblem: typeof data.markerProblem === "string" ? data.markerProblem : null,
+      });
+    });
+    OBR.broadcast.sendMessage(STATUS_CHANNEL, { type: "ask" }, { destination: "LOCAL" });
+    // No answer in this time means nothing is listening.
+    const timer = setTimeout(
+      () => setStatus((now) => (now.state === "checking" ? { state: "missing" } : now)),
+      3000,
+    );
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, []);
+
+  return status;
 }
 
 /** Live view of everything the tracker needs from Owlbear Rodeo. */
