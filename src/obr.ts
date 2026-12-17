@@ -1,5 +1,6 @@
-import OBR, { buildShape, isImage, Item, Metadata } from "@owlbear-rodeo/sdk";
+import OBR, { buildEffect, isEffect, isImage, Item, Metadata } from "@owlbear-rodeo/sdk";
 import { useEffect, useState } from "react";
+import { MARKER_RADIUS, MARKER_RGB, MARKER_SCALE, MARKER_SKSL } from "./marker";
 import {
   ACTIONS,
   ActionKey,
@@ -22,7 +23,6 @@ const MARKER_KEY = `${ID}/turn-marker`;
 const DECLARE_CHANNEL = `${ID}/declare`;
 
 const NOTE_MAX_LENGTH = 60;
-const MARKER_COLOR = "#ffd54f";
 
 export const SIDE_NAMES: Record<Side, string> = { A: "Party", B: "Foes" };
 /** Players may declare for anyone on this side, like the rulebook's "caller". */
@@ -216,7 +216,11 @@ async function syncTurnMarker() {
   if (!(await OBR.scene.isReady()) || !(await isGM())) return;
   const { activeId } = readState(await OBR.scene.getMetadata());
   const markers = await OBR.scene.items.getItems((item) => item.metadata[MARKER_KEY] !== undefined);
-  const current = activeId ? markers.find((marker) => marker.attachedTo === activeId) : undefined;
+  // Only an effect counts: rings drawn by older versions were plain shapes
+  // and get replaced.
+  const current = activeId
+    ? markers.find((marker) => marker.attachedTo === activeId && isEffect(marker))
+    : undefined;
   const stale = markers.filter((marker) => marker !== current).map((marker) => marker.id);
   if (stale.length > 0) await OBR.scene.items.deleteItems(stale);
   if (!activeId || current) return;
@@ -224,17 +228,21 @@ async function syncTurnMarker() {
   const [token] = await OBR.scene.items.getItems([activeId]);
   if (!token) return;
   const bounds = await OBR.scene.items.getItemBounds([token.id]);
-  const diameter = Math.max(bounds.width, bounds.height) * 1.15;
-  const marker = buildShape()
-    .shapeType("CIRCLE")
-    .width(diameter)
-    .height(diameter)
-    .position(bounds.center)
-    .fillOpacity(0)
-    .strokeColor(MARKER_COLOR)
-    .strokeOpacity(1)
-    .strokeWidth(diameter * 0.05)
+  const size = Math.max(bounds.width, bounds.height) * MARKER_SCALE;
+  const marker = buildEffect()
+    .effectType("STANDALONE")
+    .width(size)
+    .height(size)
+    // A standalone effect is positioned by its top-left corner.
+    .position({ x: bounds.center.x - size / 2, y: bounds.center.y - size / 2 })
+    .sksl(MARKER_SKSL)
+    .uniforms([
+      { name: "color", value: MARKER_RGB },
+      { name: "radius", value: MARKER_RADIUS },
+    ])
     .attachedTo(token.id)
+    // A duplicated token should not come with its own ring.
+    .disableAttachmentBehavior(["COPY"])
     .layer("ATTACHMENT")
     .locked(true)
     .disableHit(true)
