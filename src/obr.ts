@@ -322,13 +322,26 @@ function buildPlainRing({ tokenId, visible, center, extent }: RingPlacement): It
     .build();
 }
 
-/** Makes the ring on the map match the active combatant. */
+const isMarker = (item: Item) => item.metadata[MARKER_KEY] !== undefined;
+
+/**
+ * Makes the ring on the map match the active combatant. Owlbear only accepts
+ * effects as local items, which are never shared, so every client draws its
+ * own ring from the shared state.
+ */
 async function syncTurnMarker() {
-  if (!(await OBR.scene.isReady()) || !(await isGM())) return;
+  if (!(await OBR.scene.isReady())) return;
+  const gm = await isGM();
+  if (gm) {
+    // Earlier versions put a shared ring in the scene; clear any left behind.
+    const legacy = await OBR.scene.items.getItems(isMarker);
+    if (legacy.length > 0) await OBR.scene.items.deleteItems(legacy.map((item) => item.id));
+  }
+
   const { activeId } = readState(await OBR.scene.getMetadata());
-  const markers = await OBR.scene.items.getItems((item) => item.metadata[MARKER_KEY] !== undefined);
-  // Only a ring of today's kind counts: ones drawn by older versions (earlier
-  // shaders, or plain shapes while the effect works) get replaced.
+  const markers = await OBR.scene.local.getItems(isMarker);
+  // Only a ring of today's kind counts: an earlier shader, or a plain shape
+  // while the effect works, gets replaced.
   const isCurrentRing = (marker: Item) =>
     markerProblem === null
       ? isEffect(marker) && marker.sksl === MARKER_SKSL
@@ -337,11 +350,12 @@ async function syncTurnMarker() {
     ? markers.find((marker) => marker.attachedTo === activeId && isCurrentRing(marker))
     : undefined;
   const stale = markers.filter((marker) => marker !== current).map((marker) => marker.id);
-  if (stale.length > 0) await OBR.scene.items.deleteItems(stale);
+  if (stale.length > 0) await OBR.scene.local.deleteItems(stale);
   if (!activeId || current) return;
 
   const [token] = await OBR.scene.items.getItems([activeId]);
-  if (!token) return;
+  // Players get no ring for a token that is hidden from them.
+  if (!token || (!gm && !token.visible)) return;
   const bounds = await OBR.scene.items.getItemBounds([token.id]);
   const placement: RingPlacement = {
     tokenId: token.id,
@@ -351,13 +365,13 @@ async function syncTurnMarker() {
   };
   if (markerProblem === null) {
     try {
-      await OBR.scene.items.addItems([buildAnimatedRing(placement)]);
+      await OBR.scene.local.addItems([buildAnimatedRing(placement)]);
       return;
     } catch (error) {
       setMarkerProblem(`Owlbear refused the animated ring: ${describe(error)}`);
     }
   }
-  await OBR.scene.items.addItems([buildPlainRing(placement)]);
+  await OBR.scene.local.addItems([buildPlainRing(placement)]);
 }
 
 /** Changes can arrive faster than a task finishes; run them one at a time. */
@@ -368,7 +382,7 @@ function inSequence(task: () => Promise<void>): () => void {
   };
 }
 
-/** Runs on the GM's client so there is one writer and every player sees the ring. */
+/** Runs on every client: each draws its own local ring. */
 export function watchTurnMarker() {
   const schedule = inSequence(async () => {
     try {

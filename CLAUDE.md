@@ -26,7 +26,7 @@ unless asked.
 ## Data model
 - Token metadata `com.hyp3e-combat-tracker/combatant`: `{ side: "A" | "B", action, late, dx, note }`
 - Scene metadata `com.hyp3e-combat-tracker/state`: `{ round, init: { A, B }, surprise: { A, B }, activeId }`
-- Turn marker: an animated ring (a STANDALONE `Effect` item running the SKSL shader in `src/marker.ts`) attached to the active token, tagged `com.hyp3e-combat-tracker/turn-marker`, managed only by the GM's background page
+- Turn marker: an animated ring (a STANDALONE `Effect` running the SKSL shader in `src/marker.ts`) attached to the active token, tagged `com.hyp3e-combat-tracker/turn-marker`. Owlbear rejects effects in `OBR.scene.items` (shared), so it is a local item (`OBR.scene.local`) that every client's background page draws for itself from the shared `activeId`.
 - If the active combatant leaves the order (removed, token deleted, side surprised), the GM's background page (`watchActiveCombatant`) passes `activeId` to whoever was due next. When resetting state and removing combatants together, write state first so this watcher does not write over the reset.
 
 ## Rules encoded
