@@ -90,11 +90,58 @@ function useAutoHeight() {
   return ref;
 }
 
+/**
+ * Saves on blur or Enter rather than per keystroke: a half-typed score would
+ * re-sort the row mid-edit, which moves the field and drops focus.
+ */
+function DxInput({ value, onCommit }: { value: number | null; onCommit: (dx: number | null) => void }) {
+  const stored = value === null ? "" : String(value);
+  const [draft, setDraft] = useState(stored);
+  useEffect(() => setDraft(stored), [stored]);
+
+  const commit = () => {
+    const parsed = parseInt(draft, 10);
+    const next = Number.isNaN(parsed) ? null : parsed;
+    if (next === value) setDraft(stored);
+    else onCommit(next);
+  };
+
+  return (
+    <input
+      type="number"
+      min={1}
+      max={25}
+      value={draft}
+      placeholder="DX"
+      title="Dexterity: breaks ties (optional)"
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+      }}
+    />
+  );
+}
+
+/** How long "Clear all?" ignores clicks, so a double-click cannot confirm it. */
+const CONFIRM_ARM_MS = 500;
+/** How long "Clear all?" stays up before reverting to the trash can. */
+const CONFIRM_TIMEOUT_MS = 4000;
+
 export function App() {
   const { sceneReady, combatants, state, isGM, selection } = useCombat();
   const [pickerOpenId, setPickerOpenId] = useState<string | null>(null);
-  const [confirmEnd, setConfirmEnd] = useState(false);
+  /** When the end-combat confirmation was shown, or null while it is not. */
+  const [confirmSince, setConfirmSince] = useState<number | null>(null);
   const rootRef = useAutoHeight();
+
+  // Disarm on a timer, not on blur: Safari and Firefox on macOS do not focus
+  // a clicked button, so blur would never fire there.
+  useEffect(() => {
+    if (confirmSince === null) return;
+    const timer = setTimeout(() => setConfirmSince(null), CONFIRM_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [confirmSince]);
 
   const { sides, tie } = sideOrder(state.init);
   const bothRolled = state.init.A !== null && state.init.B !== null;
@@ -126,9 +173,12 @@ export function App() {
   };
 
   const endCombat = async () => {
-    await removeCombatants(combatants.map((c) => c.id));
+    if (confirmSince === null || Date.now() - confirmSince < CONFIRM_ARM_MS) return;
+    setConfirmSince(null);
+    // State first: once nobody is active, the background page has no turn to
+    // hand on and will not write over this reset.
     await writeState(EMPTY_STATE);
-    setConfirmEnd(false);
+    await removeCombatants(combatants.map((c) => c.id));
   };
 
   const declare = (combatant: Combatant, declaration: Declaration) => {
@@ -192,17 +242,9 @@ export function App() {
         )}
         {isGM && (
           <span className="row-tools">
-            <input
-              type="number"
-              min={1}
-              max={25}
-              value={combatant.dx ?? ""}
-              placeholder="DX"
-              title="Dexterity: breaks ties (optional)"
-              onChange={(event) => {
-                const value = parseInt(event.target.value, 10);
-                patchCombatants([combatant.id], { dx: Number.isNaN(value) ? null : value });
-              }}
+            <DxInput
+              value={combatant.dx}
+              onCommit={(dx) => patchCombatants([combatant.id], { dx })}
             />
             <button
               onClick={() => setSide([combatant.id], combatant.side === "A" ? "B" : "A")}
@@ -357,12 +399,12 @@ export function App() {
           <button onClick={startNewRound} title="New round: clear declarations and initiative">
             <RotateCcw size={14} />
           </button>
-          {confirmEnd ? (
-            <button className="text danger" onClick={endCombat} onBlur={() => setConfirmEnd(false)}>
+          {confirmSince !== null ? (
+            <button className="text danger" onClick={endCombat}>
               Clear all?
             </button>
           ) : (
-            <button onClick={() => setConfirmEnd(true)} title="End combat: remove everyone">
+            <button onClick={() => setConfirmSince(Date.now())} title="End combat: remove everyone">
               <Trash2 size={14} />
             </button>
           )}
