@@ -8,7 +8,7 @@ import OBR, {
   Metadata,
 } from "@owlbear-rodeo/sdk";
 import { useEffect, useState } from "react";
-import { MARKER_RADIUS, MARKER_RGB, MARKER_SCALE, MARKER_SKSL } from "./marker";
+import { MARKER_HEX, MARKER_RADIUS, MARKER_RGB, MARKER_SCALE, MARKER_SKSL } from "./marker";
 import {
   ACTIONS,
   ActionKey,
@@ -34,7 +34,6 @@ const DECLARE_CHANNEL = `${ID}/declare`;
 const STATUS_CHANNEL = `${ID}/background-status`;
 
 const NOTE_MAX_LENGTH = 60;
-const MARKER_COLOR = "#ffd54f";
 
 export const SIDE_NAMES: Record<Side, string> = { A: "Party", B: "Foes" };
 /** Players may declare for anyone on this side, like the rulebook's "caller". */
@@ -317,7 +316,7 @@ function buildPlainRing(placement: RingPlacement): Item {
     .height(diameter)
     .position(center)
     .fillOpacity(0)
-    .strokeColor(MARKER_COLOR)
+    .strokeColor(MARKER_HEX)
     .strokeOpacity(1)
     .strokeWidth(diameter * 0.05)
     .attachedTo(tokenId)

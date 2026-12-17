@@ -3,8 +3,8 @@
  * client and supplies `size` (the effect's pixel size) and `time` (seconds),
  * so the animation costs no network traffic: the item itself never changes.
  *
- * A solid gold ring that swells with a two-second pulse, a halo of the same
- * gold that brightens with it, and a ripple that spreads outward and fades
+ * A solid ring that swells with a two-second pulse, a halo of the same
+ * colour that brightens with it, and a ripple that spreads outward and fades
  * each beat.
  */
 export const MARKER_SKSL = `
@@ -45,5 +45,10 @@ half4 main(float2 coord) {
 export const MARKER_SCALE = 1.6;
 /** Ring radius as a fraction of the effect's half-width: 15% outside the token. */
 export const MARKER_RADIUS = 1.15 / MARKER_SCALE;
-/** #ffd54f as 0-1 red, green, blue. */
-export const MARKER_RGB = { x: 1, y: 0.835, z: 0.31 };
+/**
+ * A mid-toned blue: it stands out about equally against white paper and black
+ * ink, which pale yellow does not.
+ */
+export const MARKER_HEX = "#1a73e8";
+/** MARKER_HEX as 0-1 red, green, blue, the form the shader takes. */
+export const MARKER_RGB = { x: 0.102, y: 0.451, z: 0.91 };
