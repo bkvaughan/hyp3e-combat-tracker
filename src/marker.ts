@@ -3,8 +3,10 @@
  * client and supplies `size` (the effect's pixel size) and `time` (seconds),
  * so the animation costs no network traffic: the item itself never changes.
  *
- * The ring itself is dim; a bright arc circles it and the glow breathes, so
- * the movement is plain to see on a busy map without anything flashing.
+ * A solid gold ring that swells with a two-second pulse, an amber halo that
+ * brightens with it, and a ripple that spreads outward and fades each beat.
+ * The halo and ripple are a deeper amber than the ring because pale yellow
+ * all but disappears on a light map.
  */
 export const MARKER_SKSL = `
 uniform vec2 size;
@@ -15,24 +17,30 @@ uniform float radius;
 half4 main(float2 coord) {
   // Centre the space on the token: the effect's edge is at a distance of 1.
   vec2 p = (coord - size * 0.5) / (size.x * 0.5);
-  float fromRing = abs(length(p) - radius);
+  // Distance outward from the ring; negative inside it.
+  float d = length(p) - radius;
   float pixel = 2.0 / size.x;
 
-  float thickness = 0.028;
-  float line = 1.0 - smoothstep(thickness - pixel, thickness + pixel, fromRing);
+  // One beat every two seconds.
+  float beat = fract(time * 0.5);
+  float pulse = 0.5 + 0.5 * cos(beat * 6.2832);
 
-  // One breath roughly every three seconds.
-  float breath = 0.5 + 0.5 * sin(time * 2.1);
-  float halo = exp(-fromRing * fromRing / 0.008);
+  float thickness = 0.04 + 0.015 * pulse;
+  float line = 1.0 - smoothstep(thickness - pixel, thickness + pixel, abs(d));
 
-  // A bright arc that circles the token about every four seconds.
-  float angle = atan(p.y, p.x);
-  float sweep = pow(0.5 + 0.5 * cos(angle - time * 1.5), 3.0);
+  float halo = exp(-d * d / 0.012) * (0.25 + 0.55 * pulse);
 
-  float glow = halo * (0.1 + 0.3 * breath + 0.35 * sweep);
-  float alpha = clamp(line * (0.3 + 0.7 * sweep) + glow, 0.0, 1.0);
+  // The ripple leaves the ring at the top of each beat and fades as it goes.
+  float fromRipple = d - beat * 0.24;
+  float fade = (1.0 - beat) * (1.0 - beat);
+  float ripple = exp(-fromRipple * fromRipple / 0.0008) * fade * 0.9;
+
+  vec3 amber = color * vec3(1.0, 0.72, 0.35);
+  float glow = clamp(halo + ripple, 0.0, 1.0);
+  vec3 rgb = mix(amber, color, line);
+  float alpha = clamp(line + glow * (1.0 - line), 0.0, 1.0);
   // Skia expects premultiplied colour.
-  return half4(color * alpha, alpha);
+  return half4(rgb * alpha, alpha);
 }
 `;
 
