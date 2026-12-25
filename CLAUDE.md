@@ -39,6 +39,8 @@ unless asked.
 - Action, delay, acted, lastStrike, note, condition, initiative and surprise reset every round; side and DX persist.
 - Display: until the GM presses Start (`activeId` set; Start needs both rolls, or a surprised side), each side lists by name and does not reorder as actions are declared; after that rows sort into acting order and the initiative inputs and dice are locked.
 
+- Two GM resets, both behind a click-again confirmation: End combat (flag) removes Foes, clears the Party's declarations and returns to round 1 with the Party and their DX kept; Clear all (trash) removes everyone.
+
 ## Players
 - Side A ("Party") is the players' side. Any player may declare for any visible Party combatant (the rulebook's "caller"); there is no per-token ownership.
 - Players cannot reliably edit tokens, so their declarations are sent with `OBR.broadcast` and written by the GM's background page. The GM must be connected.

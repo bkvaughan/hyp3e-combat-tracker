@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Dices,
+  Flag,
   Footprints,
   Hand,
   Hourglass,
@@ -152,26 +153,28 @@ function NoteInput(props: { value: string; placeholder: string; onCommit: (text:
   );
 }
 
-/** How long "Clear all?" ignores clicks, so a double-click cannot confirm it. */
+/** How long a confirmation ignores clicks, so a double-click cannot confirm it. */
 const CONFIRM_ARM_MS = 500;
-/** How long "Clear all?" stays up before reverting to the trash can. */
+/** How long a confirmation stays up before reverting to its icon. */
 const CONFIRM_TIMEOUT_MS = 4000;
+/** "end" keeps the Party for the next fight; "clear" removes everyone. */
+type ConfirmKind = "end" | "clear";
 
 export function App() {
   const { sceneReady, combatants, state, isGM, selection } = useCombat();
   const [pickerOpenId, setPickerOpenId] = useState<string | null>(null);
-  /** When the end-combat confirmation was shown, or null while it is not. */
-  const [confirmSince, setConfirmSince] = useState<number | null>(null);
+  /** Which confirmation is showing and since when, or null while none is. */
+  const [confirm, setConfirm] = useState<{ kind: ConfirmKind; since: number } | null>(null);
   const rootRef = useAutoHeight();
   const background = useBackgroundStatus();
 
   // Disarm on a timer, not on blur: Safari and Firefox on macOS do not focus
   // a clicked button, so blur would never fire there.
   useEffect(() => {
-    if (confirmSince === null) return;
-    const timer = setTimeout(() => setConfirmSince(null), CONFIRM_TIMEOUT_MS);
+    if (confirm === null) return;
+    const timer = setTimeout(() => setConfirm(null), CONFIRM_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [confirmSince]);
+  }, [confirm]);
 
   const { sides, tie } = sideOrder(state.init);
   const bothRolled = state.init.A !== null && state.init.B !== null;
@@ -218,11 +221,27 @@ export function App() {
     await update({ activeId: combatant.id, resumeId: state.resumeId ?? state.activeId });
   };
 
+  /** True once the showing confirmation has been up long enough to accept a click. */
+  const takeConfirm = () => {
+    if (confirm === null || Date.now() - confirm.since < CONFIRM_ARM_MS) return false;
+    setConfirm(null);
+    return true;
+  };
+
+  /** The fight is over: Foes go, the Party stays (with DX) ready for the next one. */
   const endCombat = async () => {
-    if (confirmSince === null || Date.now() - confirmSince < CONFIRM_ARM_MS) return;
-    setConfirmSince(null);
+    if (!takeConfirm()) return;
+    const idsWhere = (keep: (c: Combatant) => boolean) => combatants.filter(keep).map((c) => c.id);
     // State first: once nobody is active, the background page has no turn to
     // hand on and will not write over this reset.
+    await writeState(EMPTY_STATE);
+    await removeCombatants(idsWhere((c) => c.side !== PLAYER_SIDE));
+    await patchCombatants(idsWhere((c) => c.side === PLAYER_SIDE), NO_DECLARATION);
+  };
+
+  const clearAll = async () => {
+    if (!takeConfirm()) return;
+    // State first, for the same reason as endCombat.
     await writeState(EMPTY_STATE);
     await removeCombatants(combatants.map((c) => c.id));
   };
@@ -529,12 +548,27 @@ export function App() {
           <button onClick={startNewRound} title="New round: clear declarations and initiative">
             <RotateCcw size={14} />
           </button>
-          {confirmSince !== null ? (
+          {confirm?.kind === "end" ? (
             <button className="text danger" onClick={endCombat}>
+              End combat?
+            </button>
+          ) : (
+            <button
+              onClick={() => setConfirm({ kind: "end", since: Date.now() })}
+              title="End combat: remove Foes, keep the Party, back to round 1"
+            >
+              <Flag size={14} />
+            </button>
+          )}
+          {confirm?.kind === "clear" ? (
+            <button className="text danger" onClick={clearAll}>
               Clear all?
             </button>
           ) : (
-            <button onClick={() => setConfirmSince(Date.now())} title="End combat: remove everyone">
+            <button
+              onClick={() => setConfirm({ kind: "clear", since: Date.now() })}
+              title="Clear all: remove everyone"
+            >
               <Trash2 size={14} />
             </button>
           )}
